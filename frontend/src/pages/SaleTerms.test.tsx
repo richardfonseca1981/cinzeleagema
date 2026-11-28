@@ -55,6 +55,7 @@ describe("SaleTerms", () => {
     expect(screen.getByText("6. Privacidade")).toBeInTheDocument();
     expect(screen.getByText(/7\. Alterações destes termos/)).toBeInTheDocument();
     expect(screen.getByText("8. Foro")).toBeInTheDocument();
+    expect(screen.getByText("9. Seguro do envio")).toBeInTheDocument();
   });
 
   it("interpola razão social, CNPJ, endereço, e-mail, WhatsApp e horário reais (pt-BR)", async () => {
@@ -118,5 +119,6 @@ describe("SaleTerms", () => {
     const privacyLink = screen.getByRole("link", { name: "Privacy Policy" });
     expect(privacyLink).toHaveAttribute("href", "/privacidade");
     expect(document.body.textContent).not.toMatch(/[[\]]/);
+    expect(screen.getByText("9. Shipping insurance")).toBeInTheDocument();
   });
 });
