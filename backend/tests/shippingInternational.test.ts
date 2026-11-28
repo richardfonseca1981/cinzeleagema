@@ -304,7 +304,18 @@ describe("POST /api/shipping/quote — exterior (contrato)", () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ mode: "domestic", requiresConfirmation: false, notice: null, unavailable: null });
       expect(res.body.options).toEqual([
-        { id: expect.any(String), carrier: "Correios", service: "PAC", priceBRL: 35.7, deliveryDaysMin: 8, deliveryDaysMax: 9, kind: "quoted" },
+        {
+          id: expect.any(String),
+          carrier: "Correios",
+          service: "PAC",
+          priceBRL: 35.7,
+          // Mock devolve o mesmo preço para as duas cotações (com/sem seguro
+          // opcional) — por isso o preço sem seguro aqui é igual ao com seguro.
+          priceWithoutInsuranceBRL: 35.7,
+          deliveryDaysMin: 8,
+          deliveryDaysMax: 9,
+          kind: "quoted",
+        },
       ]);
     } finally {
       Object.assign(env, original);

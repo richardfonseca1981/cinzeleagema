@@ -14,10 +14,19 @@ interface Bucket {
 // no projeto para reaproveitar). Não é distribuído — reinicia a cada deploy
 // e não compartilha estado entre instâncias, suficiente para o volume atual
 // do site.
-export function createIpRateLimiter(options: RateLimitOptions) {
+export interface IpRateLimiter {
+  (req: Request, res: Response, next: NextFunction): void;
+  // Só para os testes: um arquivo de teste inteiro compartilha a mesma
+  // instância (módulo carregado uma vez) e pode acumular requisições de
+  // várias suítes até passar do limite — sem isso, suítes que batem bastante
+  // em POST /quote ficariam frágeis à ordem/quantidade de outros testes.
+  __resetForTests(): void;
+}
+
+export function createIpRateLimiter(options: RateLimitOptions): IpRateLimiter {
   const buckets = new Map<string, Bucket>();
 
-  return function rateLimit(req: Request, res: Response, next: NextFunction) {
+  const rateLimit = ((req: Request, res: Response, next: NextFunction) => {
     const key = req.ip ?? "unknown";
     const now = Date.now();
     const bucket = buckets.get(key);
@@ -33,5 +42,8 @@ export function createIpRateLimiter(options: RateLimitOptions) {
 
     bucket.count += 1;
     next();
-  };
+  }) as IpRateLimiter;
+
+  rateLimit.__resetForTests = () => buckets.clear();
+  return rateLimit;
 }

@@ -7,6 +7,7 @@ import { env } from "../src/lib/env";
 import { cleanDatabase, generateTestToken } from "./helpers";
 import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
 import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
+import { __resetShippingQuoteRateLimitForTests } from "../src/routes/shipping.routes";
 
 const app = createApp();
 const token = generateTestToken();
@@ -65,6 +66,7 @@ beforeEach(async () => {
   await cleanDatabase();
   __resetShippingQuoteCacheForTests();
   __resetPostalCodeCacheForTests();
+  __resetShippingQuoteRateLimitForTests();
 
   const category = await prisma.category.create({ data: { name: "Pedras", slug: "pedras" } });
   categoryId = category.id;
@@ -359,5 +361,140 @@ describe("GET /api/shipping/status", () => {
       boxFillFactor: 0.6,
     });
     expect(JSON.stringify(res.body)).not.toContain("test-token");
+  });
+});
+
+// Mock que devolve um preço DIFERENTE conforme o insurance_value do corpo da
+// requisição — só assim dá para distinguir, no teste, qual preço veio da
+// cotação "com seguro" e qual veio da "sem seguro" (ambas batem na mesma URL).
+function mockExternalFetchByInsurance() {
+  const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes("viacep.com.br")) {
+      return { ok: true, status: 200, json: async () => ({ localidade: "São Paulo", uf: "SP" }) } as Response;
+    }
+    if (url.includes("melhorenvio.com.br")) {
+      const body = JSON.parse(String(init?.body));
+      const insuranceValue = body.products[0].insurance_value;
+      const withInsurance = insuranceValue > 0;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 1,
+            name: "PAC",
+            price: withInsurance ? "47.91" : "37.62",
+            custom_price: withInsurance ? "47.91" : "37.62",
+            custom_delivery_range: { min: 6, max: 10 },
+            company: { name: "Correios" },
+          },
+        ],
+      } as Response;
+    }
+    throw new Error(`fetch não esperado para ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+describe("POST /api/shipping/quote — seguro opcional (feat/seguro-opcional)", () => {
+  it("devolve priceBRL (com seguro) e priceWithoutInsuranceBRL (sem seguro) para a mesma opção, mais o insuranceValueBRL usado", async () => {
+    configureMelhorEnvio();
+    mockExternalFetchByInsurance();
+    const product = await createProduct({ price: 2500 });
+
+    const res = await request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "BR", postalCode: "01001000", items: [{ productId: product.id, quantity: 1 }] });
+
+    expect(res.status).toBe(200);
+    expect(res.body.insuranceValueBRL).toBe(2500);
+    expect(res.body.options).toEqual([
+      {
+        id: "1",
+        carrier: "Correios",
+        service: "PAC",
+        priceBRL: 47.91,
+        priceWithoutInsuranceBRL: 37.62,
+        deliveryDaysMin: 6,
+        deliveryDaysMax: 10,
+        kind: "quoted",
+      },
+    ]);
+  });
+
+  it("faz DUAS chamadas à Melhor Envio por consulta não cacheada (seguro real + seguro zerado)", async () => {
+    configureMelhorEnvio();
+    const fetchMock = mockExternalFetchByInsurance();
+    const product = await createProduct({ price: 500 });
+
+    await request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "BR", postalCode: "01001000", items: [{ productId: product.id, quantity: 1 }] });
+
+    const meCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes("melhorenvio.com.br"));
+    expect(meCalls).toHaveLength(2);
+    const insuranceValues = meCalls.map((c) => JSON.parse(String(c[1].body)).products[0].insurance_value).sort((a, b) => a - b);
+    expect(insuranceValues).toEqual([0, 500]);
+  });
+
+  it("degradação: se a segunda cotação (sem seguro) falhar, a primeira cotação NÃO é afetada — só perde a opcionalidade", async () => {
+    configureMelhorEnvio();
+    const product = await createProduct({ price: 2500 });
+    let call = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes("viacep.com.br")) {
+          return { ok: true, status: 200, json: async () => ({ localidade: "São Paulo", uf: "SP" }) } as Response;
+        }
+        call += 1;
+        const body = JSON.parse(String(init?.body));
+        if (body.products[0].insurance_value === 0) {
+          // a cotação "sem seguro" falha sempre, para simular indisponibilidade
+          return { ok: false, status: 500, json: async () => ({ message: "erro" }) } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: 1, name: "PAC", price: "47.91", custom_price: "47.91", custom_delivery_range: { min: 6, max: 10 }, company: { name: "Correios" } },
+          ],
+        } as Response;
+      })
+    );
+
+    const res = await request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "BR", postalCode: "01001000", items: [{ productId: product.id, quantity: 1 }] });
+
+    expect(res.status).toBe(200);
+    expect(res.body.unavailable).toBeNull();
+    expect(res.body.insuranceValueBRL).toBe(2500);
+    expect(res.body.options).toEqual([
+      { id: "1", carrier: "Correios", service: "PAC", priceBRL: 47.91, priceWithoutInsuranceBRL: null, deliveryDaysMin: 6, deliveryDaysMax: 10, kind: "quoted" },
+    ]);
+  });
+
+  it("exterior: insuranceValueBRL sai null e nenhuma opção tem priceWithoutInsuranceBRL (seguro opcional é só nacional)", async () => {
+    const product = await createProduct();
+    const res = await request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "US", items: [{ productId: product.id, quantity: 1 }] });
+
+    expect(res.status).toBe(200);
+    expect(res.body.mode).toBe("international");
+    expect(res.body.insuranceValueBRL).toBeNull();
+  });
+
+  it("over_limits/not_configured/produto incompleto: insuranceValueBRL sai null (nada para segurar)", async () => {
+    clearMelhorEnvioConfig();
+    const product = await createProduct();
+    const res = await request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "BR", postalCode: "01001000", items: [{ productId: product.id, quantity: 1 }] });
+
+    expect(res.body.unavailable).toEqual({ reason: "not_configured" });
+    expect(res.body.insuranceValueBRL).toBeNull();
   });
 });
