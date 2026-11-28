@@ -103,6 +103,14 @@ export function SaleTerms() {
           <h2 className="text-lg font-semibold">{t("saleTerms.jurisdictionTitle")}</h2>
           <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("saleTerms.jurisdictionBody")}</p>
         </section>
+
+        {/* feat/seguro-opcional — texto AGUARDANDO REVISÃO JURÍDICA, ver
+            commit próprio e CONTEXT.md. Não remover este aviso sem checar
+            com o Richard se a revisão já aconteceu. */}
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("saleTerms.insuranceTitle")}</h2>
+          <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("saleTerms.insuranceBody")}</p>
+        </section>
       </div>
       <WhatsAppFloatingButton whatsappHref={WHATSAPP_HREF} />
     </div>
