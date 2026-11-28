@@ -3,7 +3,7 @@ import { classifyShippingError, issueFromError, issueFromUnavailableReason, type
 import { selectionAfterQuote } from "./options";
 import { digitsOnly, isCompleteBrazilianPostalCode } from "./postalCode";
 import type { StoredShipping } from "./storage";
-import { resolveShippingSummary, sameShipping, type ShippingSummary, type UsableShippingSummary } from "./summary";
+import { resolveShippingSummary, sameShipping, shippingAmountBRL, type ShippingSummary, type UsableShippingSummary } from "./summary";
 import type { ShippingQuoteRequest, ShippingQuoteResult, TechnicalCause } from "./types";
 
 // O que o comprador pode fazer com o pedido, a partir do frete (máquina de
@@ -40,7 +40,18 @@ export function applyQuote(stored: StoredShipping, result: ShippingQuoteResult, 
     quote: { result, signature, savedAt: now },
     selection: selectionAfterQuote(result, stored.selection),
     arrangeChoice: null, // cotação nova substitui qualquer escolha anterior
+    // Seguro marcado por padrão em toda cotação nova (ver textos do seguro em
+    // shipping.insurance.*) — nunca herda uma recusa de uma cotação anterior.
+    insuranceEnabled: true,
+    insuranceAcknowledged: false,
   };
+}
+
+// Seguro recusado sem a ciência obrigatória: bloqueia ir para o checkout e
+// finalizar o pedido (Cart.tsx e Checkout.tsx). Nunca bloqueia frete
+// internacional/"a combinar"/opção sem seguro opcional — não há escolha ali.
+export function insuranceBlocksProceeding(summary: ShippingSummary): boolean {
+  return summary.kind === "quoted" && summary.insuranceAvailable && !summary.insuranceEnabled && !summary.insuranceAcknowledged;
 }
 
 // Escolha explícita do comprador de fechar com frete a combinar depois de uma falha técnica.
@@ -57,9 +68,12 @@ export type ShippingChange =
 export function describeChange(from: ShippingSummary, to: UsableShippingSummary): ShippingChange {
   if (to.kind === "arrange") return { kind: "arrange", reason: to.reason };
   if (from.kind === "quoted" && from.option.id === to.option.id) {
-    return { kind: "price", fromBRL: from.option.priceBRL, toBRL: to.option.priceBRL };
+    // Preço EFETIVO (considera a escolha de seguro) — um recálculo que reseta
+    // o seguro para "incluído" (toda cotação nova volta ao padrão) já aparece
+    // aqui como mudança de preço, mesmo com a mesma opção escolhida.
+    return { kind: "price", fromBRL: shippingAmountBRL(from) ?? from.option.priceBRL, toBRL: shippingAmountBRL(to) ?? to.option.priceBRL };
   }
-  return { kind: "calculated", toBRL: to.option.priceBRL, label: { carrier: to.option.carrier, service: to.option.service } };
+  return { kind: "calculated", toBRL: shippingAmountBRL(to) ?? to.option.priceBRL, label: { carrier: to.option.carrier, service: to.option.service } };
 }
 
 export type ConfirmOutcome =

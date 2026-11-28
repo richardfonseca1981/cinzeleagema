@@ -14,7 +14,22 @@ import type { ArrangeSummaryReason, ShippingOption } from "./types";
 // aparece, mas é recalculado no clique de confirmar.
 export type ShippingSummary =
   | { kind: "none" }
-  | { kind: "quoted"; option: ShippingOption; international: boolean; taxesNotIncluded: boolean; fresh: boolean }
+  | {
+      kind: "quoted";
+      option: ShippingOption;
+      international: boolean;
+      taxesNotIncluded: boolean;
+      fresh: boolean;
+      // Seguro opcional (só nacional): disponível quando a opção escolhida
+      // tem priceWithoutInsuranceBRL e o valor declarado da cotação. Quando
+      // false, `insuranceEnabled`/`insuranceAcknowledged` saem fixos (true/
+      // false) independente do que está salvo — a escolha de uma opção
+      // anterior nunca se aplica a uma opção sem seguro opcional.
+      insuranceAvailable: boolean;
+      insuranceEnabled: boolean;
+      insuranceAcknowledged: boolean;
+      insuranceValueBRL: number | null;
+    }
   | { kind: "arrange"; reason: ArrangeSummaryReason; international: boolean; fresh: boolean };
 
 export type UsableShippingSummary = Exclude<ShippingSummary, { kind: "none" }>;
@@ -41,24 +56,42 @@ export function resolveShippingSummary(stored: StoredShipping | null, signature:
 
   const option = quote.result.options.find((o) => o.id === stored.selection);
   if (!option) return { kind: "none" };
+  const insuranceAvailable = !international && option.priceWithoutInsuranceBRL != null && quote.result.insuranceValueBRL != null;
   return {
     kind: "quoted",
     option,
     international,
     taxesNotIncluded: international || quote.result.notice === "taxes_not_included",
     fresh,
+    insuranceAvailable,
+    insuranceEnabled: insuranceAvailable ? stored.insuranceEnabled : true,
+    insuranceAcknowledged: insuranceAvailable ? stored.insuranceAcknowledged : false,
+    insuranceValueBRL: insuranceAvailable ? (quote.result.insuranceValueBRL as number) : null,
   };
 }
 
-// Mesmo resultado para o comprador? (mesma opção e mesmo valor, ou mesmo motivo de "a combinar")
+// Mesmo resultado para o comprador? (mesma opção, mesmo valor efetivo e mesma
+// escolha de seguro, ou mesmo motivo de "a combinar")
 export function sameShipping(a: ShippingSummary, b: ShippingSummary): boolean {
-  if (a.kind === "quoted" && b.kind === "quoted") return a.option.id === b.option.id && a.option.priceBRL === b.option.priceBRL;
+  if (a.kind === "quoted" && b.kind === "quoted")
+    return a.option.id === b.option.id && shippingAmountBRL(a) === shippingAmountBRL(b) && a.insuranceEnabled === b.insuranceEnabled;
   if (a.kind === "arrange" && b.kind === "arrange") return a.reason === b.reason;
   return false;
 }
 
+// Preço efetivo do frete: com seguro (padrão) ou sem seguro, conforme a
+// escolha do comprador — nunca o priceBRL bruto quando o seguro foi recusado.
 export function shippingAmountBRL(summary: ShippingSummary): number | null {
-  return summary.kind === "quoted" ? summary.option.priceBRL : null;
+  if (summary.kind !== "quoted") return null;
+  if (summary.insuranceAvailable && !summary.insuranceEnabled) return summary.option.priceWithoutInsuranceBRL ?? summary.option.priceBRL;
+  return summary.option.priceBRL;
+}
+
+// Custo adicional do seguro para uma opção (null se o seguro não é opcional
+// nela). Usado no rótulo da caixa de seleção e na linha do WhatsApp.
+export function insuranceDeltaBRL(option: ShippingOption): number | null {
+  if (option.priceWithoutInsuranceBRL == null) return null;
+  return Math.round((option.priceBRL - option.priceWithoutInsuranceBRL) * 100) / 100;
 }
 
 export interface MessageDestination {

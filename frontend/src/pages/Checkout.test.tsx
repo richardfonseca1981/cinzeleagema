@@ -127,7 +127,7 @@ describe("Checkout — eventos (GA4)", () => {
 
     await fillAndSubmit();
 
-    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "fluxiodesk", value: 100, currency: "BRL" });
+    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "fluxiodesk", value: 100, currency: "BRL", shipping_insurance: "not_applicable" });
     expect(trackEvent).not.toHaveBeenCalledWith("whatsapp_click", expect.anything());
   });
 
@@ -137,7 +137,79 @@ describe("Checkout — eventos (GA4)", () => {
 
     await fillAndSubmit();
 
-    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "whatsapp", value: 100, currency: "BRL" });
+    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "whatsapp", value: 100, currency: "BRL", shipping_insurance: "not_applicable" });
     expect(trackEvent).not.toHaveBeenCalledWith("whatsapp_click", expect.anything());
+  });
+});
+
+const QUOTE_RESULT_WITH_INSURANCE: ShippingQuoteResult = {
+  ...QUOTE_RESULT,
+  insuranceValueBRL: 100,
+  options: [{ ...QUOTE_RESULT.options[0], priceWithoutInsuranceBRL: 18 }],
+};
+
+function seedCartAndShippingWithInsurance(insuranceEnabled: boolean, insuranceAcknowledged: boolean) {
+  localStorage.setItem("cinzeleagema_cart", JSON.stringify([CART_ITEM]));
+  const signature = cartSignature([{ productId: CART_ITEM.productId, quantity: CART_ITEM.quantity }]);
+  localStorage.setItem(
+    "cinzeleagema_shipping",
+    JSON.stringify({
+      version: 2,
+      country: "BR",
+      postalCode: "01310100",
+      city: "São Paulo",
+      state: "SP",
+      quote: { result: QUOTE_RESULT_WITH_INSURANCE, signature, savedAt: Date.now() },
+      selection: "opt-cheap",
+      arrangeChoice: null,
+      insuranceEnabled,
+      insuranceAcknowledged,
+    })
+  );
+}
+
+describe("Checkout — seguro opcional (feat/seguro-opcional)", () => {
+  it("seguro recusado SEM ciência: botão de finalizar fica bloqueado, com aviso e link para o carrinho", () => {
+    seedCartAndShippingWithInsurance(false, false);
+    renderCheckout();
+
+    expect(screen.getByRole("button", { name: "Confirmar pedido" })).toBeDisabled();
+    expect(screen.getByTestId("insurance-blocked")).toBeInTheDocument();
+  });
+
+  it("seguro recusado COM ciência: finaliza normalmente e manda shippingInsurance.included=false ao backend", async () => {
+    seedCartAndShippingWithInsurance(false, true);
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    expect(screen.getByRole("button", { name: "Confirmar pedido" })).not.toBeDisabled();
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ shippingInsurance: { included: false, valueBRL: 100 } })
+    );
+  });
+
+  it("seguro incluído (padrão): manda shippingInsurance.included=true", async () => {
+    seedCartAndShippingWithInsurance(true, false);
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ shippingInsurance: { included: true, valueBRL: 100 } })
+    );
+  });
+
+  it("cotação sem seguro opcional (contrato antigo): shippingInsurance sai null e o botão nunca é bloqueado por seguro", async () => {
+    seedCartAndFreshShipping(); // QUOTE_RESULT original, sem priceWithoutInsuranceBRL
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    expect(screen.getByRole("button", { name: "Confirmar pedido" })).not.toBeDisabled();
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ shippingInsurance: null }));
   });
 });

@@ -5,6 +5,7 @@ import { trackEvent } from "../../lib/analytics";
 import { describeIssue, type ShippingAction, type ShippingIssue } from "../../lib/shipping/errors";
 import { deliveryRangeText, optionLabel } from "../../lib/shipping/options";
 import { formatCents, toDisplayCents } from "../../lib/shipping/money";
+import { insuranceDeltaBRL } from "../../lib/shipping/summary";
 import type { ShippingController } from "../../lib/shipping/useShippingController";
 import type { ShippingOption } from "../../lib/shipping/types";
 
@@ -248,6 +249,42 @@ export function ShippingCalculator({ controller: c, items, exchangeRate, onClose
                 {result.options.map(renderOption)}
               </div>
             </fieldset>
+          )}
+          {c.summary.kind === "quoted" && c.summary.insuranceAvailable && (
+            <div className="mt-4 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3" data-testid="insurance-toggle">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={c.insuranceEnabled}
+                  onChange={(e) => c.setInsuranceEnabled(e.target.checked)}
+                  aria-describedby="shipping-insurance-support"
+                  className="mt-0.5 h-4 w-4 accent-[#C78F50]"
+                />
+                <span className="font-medium text-[#1A1A1A]">
+                  {t("shipping.insurance.label", { value: money(insuranceDeltaBRL(c.summary.option) ?? 0) })}
+                </span>
+              </label>
+              <p id="shipping-insurance-support" className="mt-1 text-xs text-[#64748B]">
+                {t("shipping.insurance.support", { itemValue: money(c.summary.insuranceValueBRL ?? 0) })}
+              </p>
+              {!c.insuranceEnabled && (
+                <div className="mt-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] p-3" data-testid="insurance-warning">
+                  <p role="alert" className="text-sm text-[#991B1B]">
+                    {t("shipping.insurance.warning")}
+                  </p>
+                  <label className="mt-2 flex items-start gap-2 text-sm text-[#991B1B]">
+                    <input
+                      type="checkbox"
+                      checked={c.insuranceAcknowledged}
+                      onChange={(e) => c.setInsuranceAcknowledged(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[#DC2626]"
+                      data-testid="insurance-acknowledge"
+                    />
+                    <span>{t("shipping.insurance.acknowledgment")}</span>
+                  </label>
+                </div>
+              )}
+            </div>
           )}
           {result.notice === "taxes_not_included" && (
             <p className="mt-2 text-xs text-[#64748B]" data-testid="taxes-notice">

@@ -36,6 +36,16 @@ export function cheapestOption(options: ShippingOption[]): ShippingOption | null
   return sortedBy(options, comparePrice)[0] ?? null;
 }
 
+// Preço de uma opção no modo atual do seguro (opcional, só nacional): com
+// seguro usa priceBRL; sem seguro usa priceWithoutInsuranceBRL quando essa
+// opção específica tem (senão cai no priceBRL — seguro não opcional ali).
+// Usado para recalcular badges/"mais barata" sob a escolha do comprador sem
+// duplicar a lógica de comparação em options.ts.
+export function effectivePriceBRL(option: ShippingOption, insuranceEnabled: boolean): number {
+  if (insuranceEnabled) return option.priceBRL;
+  return option.priceWithoutInsuranceBRL ?? option.priceBRL;
+}
+
 export interface Badges {
   cheapestId: string | null;
   fastestId: string | null;

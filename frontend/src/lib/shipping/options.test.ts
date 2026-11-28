@@ -1,11 +1,39 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { TFunction } from "i18next";
-import { cheapestOption, deliveryRangeText, optionLabel, pickBadges, selectionAfterQuote } from "./options";
+import { cheapestOption, deliveryRangeText, effectivePriceBRL, optionLabel, pickBadges, selectionAfterQuote } from "./options";
 import type { ShippingOption, ShippingQuoteResult } from "./types";
 import { makeT } from "./testHelpers";
 
 const opt = (id: string, priceBRL: number, min: number | null, max: number | null, kind: "quoted" | "estimated" = "quoted"): ShippingOption => ({
   id, carrier: "C", service: id, priceBRL, deliveryDaysMin: min, deliveryDaysMax: max, kind,
+});
+
+describe("effectivePriceBRL — seguro opcional (feat/seguro-opcional)", () => {
+  it("com seguro (padrão): sempre priceBRL, mesmo quando a opção tem priceWithoutInsuranceBRL", () => {
+    const o = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 37 };
+    expect(effectivePriceBRL(o, true)).toBe(50);
+  });
+
+  it("sem seguro: priceWithoutInsuranceBRL quando a opção tem", () => {
+    const o = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 37 };
+    expect(effectivePriceBRL(o, false)).toBe(37);
+  });
+
+  it("sem seguro, mas a opção não tem priceWithoutInsuranceBRL (seguro não opcional ali): cai no priceBRL", () => {
+    expect(effectivePriceBRL(opt("a", 50, 5, 8), false)).toBe(50);
+  });
+
+  it("recalcula o 'Mais barato' sob o modo sem seguro — a vencedora pode trocar", () => {
+    const a = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 45 }; // desconto pequeno
+    const b = { ...opt("b", 48, 5, 8), priceWithoutInsuranceBRL: 20 }; // desconto grande
+    const withInsurance = [a, b].map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, true) }));
+    const withoutInsurance = [a, b].map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, false) }));
+    expect(pickBadges(withInsurance).cheapestId).toBe("b"); // 48 < 50
+    expect(pickBadges(withoutInsurance).cheapestId).toBe("b"); // 20 < 45 ainda
+    const c = { ...opt("c", 60, 5, 8), priceWithoutInsuranceBRL: 10 }; // sem seguro vira a mais barata
+    const withoutInsurance2 = [a, b, c].map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, false) }));
+    expect(pickBadges(withoutInsurance2).cheapestId).toBe("c");
+  });
 });
 
 describe("pickBadges — Mais barato / Mais rápido", () => {

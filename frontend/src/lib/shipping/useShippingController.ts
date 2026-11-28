@@ -14,7 +14,7 @@ import {
   issueFromUnavailableReason,
   type ShippingIssue,
 } from "./errors";
-import { cheapestOption, pickBadges, selectionAfterQuote } from "./options";
+import { cheapestOption, effectivePriceBRL, pickBadges, selectionAfterQuote } from "./options";
 import {
   digitsOnly,
   isCompleteBrazilianPostalCode,
@@ -87,6 +87,11 @@ export function useShippingController(items: CartItem[]) {
   );
   const [selection, setSelection] = useState<string | null>(initial.quoteValid ? initial.stored.selection : null);
   const [arrangeChoice, setArrangeChoice] = useState<StoredArrangeChoice | null>(initial.arrangeChoice);
+  // Seguro opcional (só nacional): marcado por padrão, restaurado da cotação
+  // válida salva (mesmo padrão de `selection`); "ciência" zera sempre que o
+  // seguro volta a ser marcado (ver setInsuranceEnabled).
+  const [insuranceEnabled, setInsuranceEnabledState] = useState(initial.quoteValid ? initial.stored.insuranceEnabled : true);
+  const [insuranceAcknowledged, setInsuranceAcknowledgedState] = useState(initial.quoteValid ? initial.stored.insuranceAcknowledged : false);
   const [hasQuoted, setHasQuoted] = useState(Boolean(initial.stored.quote));
   // assinatura do carrinho da última cotação pedida/recebida (para o recálculo automático)
   const [quotedSignature, setQuotedSignature] = useState<string | null>(initial.stored.quote?.signature ?? null);
@@ -113,6 +118,8 @@ export function useShippingController(items: CartItem[]) {
     setHasQuoted(false);
     setQuotedSignature(null);
     setExpiredNotice(false);
+    setInsuranceEnabledState(true);
+    setInsuranceAcknowledgedState(false);
   }, []);
 
   const setCountry = useCallback(
@@ -205,6 +212,10 @@ export function useShippingController(items: CartItem[]) {
       savedAtRef.current = Date.now();
       dispatch({ type: "success", requestId, result, signature: currentSignature });
       setSelection((previous) => selectionAfterQuote(result, previous));
+      // Toda cotação nova volta ao padrão do seguro (marcado, sem ciência) —
+      // mesma regra de applyQuote (confirmFlow.ts), aqui para o fluxo do carrinho.
+      setInsuranceEnabledState(true);
+      setInsuranceAcknowledgedState(false);
       if (isBrazil && result.destination.city) setPlace({ city: result.destination.city, state: result.destination.state });
     } catch (err) {
       if (requestId !== idRef.current) return;
@@ -245,6 +256,15 @@ export function useShippingController(items: CartItem[]) {
   // --- escolha ---------------------------------------------------------------
   const selectOption = useCallback((id: string) => setSelection(id), []);
 
+  // --- seguro opcional ---------------------------------------------------------
+  // Marcar de novo sempre zera a ciência (ver textos de shipping.insurance.*):
+  // uma recusa anterior nunca "sobra" escondida depois de reativar o seguro.
+  const setInsuranceEnabled = useCallback((enabled: boolean) => {
+    setInsuranceEnabledState(enabled);
+    if (enabled) setInsuranceAcknowledgedState(false);
+  }, []);
+  const setInsuranceAcknowledged = useCallback((value: boolean) => setInsuranceAcknowledgedState(value), []);
+
   // --- persistência + resumo -------------------------------------------------
   const result = quoteState.status === "success" ? quoteState.result : null;
 
@@ -279,8 +299,10 @@ export function useShippingController(items: CartItem[]) {
           : null,
       selection,
       arrangeChoice,
+      insuranceEnabled,
+      insuranceAcknowledged,
     }),
-    [country, postalValue, place, quoteState, selection, arrangeChoice]
+    [country, postalValue, place, quoteState, selection, arrangeChoice, insuranceEnabled, insuranceAcknowledged]
   );
 
   useEffect(() => {
@@ -305,8 +327,15 @@ export function useShippingController(items: CartItem[]) {
   const quoteIsCurrent = quoteState.status !== "success" || quoteState.signature === signature;
   const cooldownSecondsLeft = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
 
-  const badges = useMemo(() => (result ? pickBadges(result.options) : { cheapestId: null, fastestId: null }), [result]);
-  const cheapest = useMemo(() => (result ? cheapestOption(result.options) : null), [result]);
+  // Selos e "mais barata" sob o modo atual do seguro (ver effectivePriceBRL):
+  // recalcula o priceBRL de cada opção com/sem seguro antes de comparar, sem
+  // duplicar a lógica de comparação em options.ts.
+  const effectiveOptions = useMemo(
+    () => (result ? result.options.map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, insuranceEnabled) })) : []),
+    [result, insuranceEnabled]
+  );
+  const badges = useMemo(() => pickBadges(effectiveOptions), [effectiveOptions]);
+  const cheapest = useMemo(() => cheapestOption(effectiveOptions), [effectiveOptions]);
 
   return {
     country,
@@ -332,6 +361,10 @@ export function useShippingController(items: CartItem[]) {
     cartChangedSinceQuote: !quoteIsCurrent,
     stored,
     summary,
+    insuranceEnabled,
+    insuranceAcknowledged,
+    setInsuranceEnabled,
+    setInsuranceAcknowledged,
   };
 }
 
