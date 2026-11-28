@@ -158,6 +158,37 @@ describe("seguro opcional (feat/seguro-opcional, só nacional)", () => {
     expect(shippingAmountBRL(s)).toBe(30);
   });
 
+  it("compatibilidade de implantação: resposta do backend ANTIGO (sem priceWithoutInsuranceBRL/insuranceValueBRL — campos AUSENTES, não null) é tratada como seguro não opcional, igual ao comportamento de antes desta feature", () => {
+    // Round-trip real por JSON (não só objeto JS sem a chave): simula
+    // exatamente o que chegaria pela rede de um backend anterior a esta
+    // feature, onde os campos não existem no contrato nenhum.
+    const oldBackendResult = JSON.parse(
+      JSON.stringify({
+        destination: { country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP" },
+        mode: "domestic",
+        options: [{ id: "pac", carrier: "Correios", service: "PAC", priceBRL: 30, deliveryDaysMin: 5, deliveryDaysMax: 8, kind: "quoted" }],
+        requiresConfirmation: false,
+        notice: null,
+        unavailable: null,
+        // insuranceValueBRL propositalmente OMITIDO
+      })
+    ) as ShippingQuoteResult;
+    expect("insuranceValueBRL" in oldBackendResult).toBe(false);
+    expect("priceWithoutInsuranceBRL" in oldBackendResult.options[0]).toBe(false);
+
+    const s = resolveShippingSummary(withQuote(oldBackendResult, { selection: "pac" }), "a:1", NOW);
+    expect(s).toMatchObject({
+      kind: "quoted",
+      insuranceAvailable: false,
+      insuranceEnabled: true,
+      insuranceAcknowledged: false,
+      insuranceValueBRL: null,
+    });
+    // priceBRL continua com o MESMO significado (valor final, com seguro
+    // embutido como sempre foi) — nenhuma caixa de seguro é exibida.
+    expect(shippingAmountBRL(s)).toBe(30);
+  });
+
   it("exterior nunca tem seguro opcional, mesmo com os campos preenchidos", () => {
     const intlOption = { ...dhl, priceWithoutInsuranceBRL: 180 };
     const s = resolveShippingSummary(
