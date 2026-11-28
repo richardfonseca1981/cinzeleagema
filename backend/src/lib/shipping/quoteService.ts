@@ -6,6 +6,7 @@ import { createMelhorEnvioProviderFromEnv } from "./melhorEnvioProvider";
 import { buildQuoteCacheKey, getCachedQuote, setCachedQuote } from "./quoteCache";
 import { lookupPostalCode } from "./viaCep";
 import { InternationalTableProvider } from "./internationalProvider";
+import { INSURANCE_WAIVED_VALUE_BRL, mergeInsuranceOptions } from "./insuranceOptional";
 import type { ShippingProviderResult, ShippingQuoteResult, ShippingUnavailableReason } from "./types";
 
 export interface ShippingQuoteRequestItem {
@@ -30,6 +31,7 @@ export function buildUnavailableResult(
     requiresConfirmation: false,
     notice: international ? "taxes_not_included" : null,
     unavailable: { reason },
+    insuranceValueBRL: null,
   };
 }
 
@@ -45,10 +47,13 @@ export function buildInternationalResult(
   return {
     destination: { country, postalCode, city: null, state: null },
     mode: "international",
-    options: providerResult.options,
+    // Seguro opcional é só nacional (ver insuranceOptional.ts): toda opção
+    // internacional sai com priceWithoutInsuranceBRL null de propósito.
+    options: providerResult.options.map((option) => ({ ...option, priceWithoutInsuranceBRL: null })),
     requiresConfirmation: false,
     notice: "taxes_not_included",
     unavailable: null,
+    insuranceValueBRL: null,
   };
 }
 
@@ -127,11 +132,23 @@ export async function getShippingQuote(
     return result;
   }
 
-  const [providerResult, destinationInfo] = await Promise.all([
+  // Seguro opcional (feat/seguro-opcional): uma SEGUNDA cotação, em paralelo,
+  // com o valor declarado zerado — dobra as chamadas à Melhor Envio por
+  // consulta não cacheada (o cache de 10 min de quoteCache.ts não muda: ele
+  // guarda o resultado já mesclado, então uma segunda requisição idêntica
+  // continua custando zero chamadas extras). A PRIMEIRA cotação (com seguro
+  // real) é a única que decide se a resposta é "ok" — a segunda nunca derruba
+  // a cotação por falhar (ver mergeInsuranceOptions).
+  const [providerResult, withoutInsuranceResult, destinationInfo] = await Promise.all([
     provider.calculate({
       originPostalCode: env.SHIPPING_ORIGIN_CEP,
       destinationPostalCode: postalCode,
       shipment: computed.shipment,
+    }),
+    provider.calculate({
+      originPostalCode: env.SHIPPING_ORIGIN_CEP,
+      destinationPostalCode: postalCode,
+      shipment: { ...computed.shipment, insuranceValueBRL: INSURANCE_WAIVED_VALUE_BRL },
     }),
     lookupPostalCode(postalCode),
   ]);
@@ -140,10 +157,11 @@ export async function getShippingQuote(
     ? {
         destination: { country, postalCode, city: destinationInfo.city, state: destinationInfo.state },
         mode: "domestic" as const,
-        options: providerResult.options,
+        options: mergeInsuranceOptions(providerResult.options, withoutInsuranceResult),
         requiresConfirmation: false,
         notice: null,
         unavailable: null,
+        insuranceValueBRL: computed.shipment.insuranceValueBRL,
       }
     : buildUnavailableResult(country, postalCode, providerResult.reason, destinationInfo.city, destinationInfo.state);
 
