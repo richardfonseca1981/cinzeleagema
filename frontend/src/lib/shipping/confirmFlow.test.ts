@@ -5,6 +5,7 @@ import {
   confirmShipping,
   describeChange,
   destinationState,
+  insuranceBlocksProceeding,
   isReadyToConfirm,
   withArrangeChoice,
   type ConfirmDeps,
@@ -31,7 +32,8 @@ const unavailable = (reason: ShippingUnavailableReason, over: Partial<ShippingQu
 function stored(over: Partial<StoredShipping> = {}): StoredShipping {
   return {
     version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP",
-    quote: { result: ok([pac(), sedex]), signature: SIG, savedAt: NOW }, selection: "pac", arrangeChoice: null, ...over,
+    quote: { result: ok([pac(), sedex]), signature: SIG, savedAt: NOW }, selection: "pac", arrangeChoice: null,
+    insuranceEnabled: true, insuranceAcknowledged: false, ...over,
   };
 }
 const expiredQuote = (result: ShippingQuoteResult, selection: string | null = "pac") => ({
@@ -278,6 +280,34 @@ describe("helpers de estado", () => {
     expect(applyQuote(stored(), unavailable("over_limits"), SIG, NOW).selection).toBeNull();
   });
 
+  it("applyQuote SEMPRE volta o seguro ao padrão (marcado, sem ciência) — nunca herda uma recusa anterior", () => {
+    const before = stored({ insuranceEnabled: false, insuranceAcknowledged: true });
+    const after = applyQuote(before, ok([pac(), sedex]), SIG, NOW + 5);
+    expect(after.insuranceEnabled).toBe(true);
+    expect(after.insuranceAcknowledged).toBe(false);
+  });
+
+  it("insuranceBlocksProceeding: só bloqueia quando o seguro é opcional, está desligado e sem ciência", () => {
+    const withInsurance = { ...pac(), priceWithoutInsuranceBRL: 20 };
+    const quotedWith = (insuranceEnabled: boolean, insuranceAcknowledged: boolean) =>
+      resolveShippingSummary(
+        stored({
+          quote: { result: ok([withInsurance], { insuranceValueBRL: 100 }), signature: SIG, savedAt: NOW },
+          selection: "pac",
+          insuranceEnabled,
+          insuranceAcknowledged,
+        }),
+        SIG,
+        NOW
+      );
+
+    expect(insuranceBlocksProceeding(quotedWith(true, false))).toBe(false); // seguro incluído
+    expect(insuranceBlocksProceeding(quotedWith(false, true))).toBe(false); // recusado COM ciência
+    expect(insuranceBlocksProceeding(quotedWith(false, false))).toBe(true); // recusado SEM ciência
+    expect(insuranceBlocksProceeding({ kind: "none" })).toBe(false);
+    expect(insuranceBlocksProceeding({ kind: "arrange", reason: "over_limits", international: false, fresh: true })).toBe(false);
+  });
+
   it("describeChange", () => {
     const from = resolveShippingSummary(stored(), SIG, NOW);
     const same = resolveShippingSummary(stored({ quote: { result: ok([pac(40), sedex]), signature: SIG, savedAt: NOW } }), SIG, NOW);
@@ -285,5 +315,20 @@ describe("helpers de estado", () => {
     const other = resolveShippingSummary(stored({ selection: "sedex" }), SIG, NOW);
     expect(describeChange(from, other as never)).toMatchObject({ kind: "calculated", toBRL: 50 });
     expect(describeChange({ kind: "none" }, { kind: "arrange", reason: "over_limits", international: false, fresh: true })).toEqual({ kind: "arrange", reason: "over_limits" });
+  });
+
+  it("describeChange usa o preço EFETIVO (considera o seguro) — mesma opção, mas o seguro foi recusado: aparece como mudança de preço", () => {
+    const withInsurance = { ...pac(), priceWithoutInsuranceBRL: 20 };
+    const from = resolveShippingSummary(
+      stored({ quote: { result: ok([withInsurance], { insuranceValueBRL: 100 }), signature: SIG, savedAt: NOW }, selection: "pac", insuranceEnabled: true }),
+      SIG,
+      NOW
+    );
+    const to = resolveShippingSummary(
+      stored({ quote: { result: ok([withInsurance], { insuranceValueBRL: 100 }), signature: SIG, savedAt: NOW }, selection: "pac", insuranceEnabled: false }),
+      SIG,
+      NOW
+    );
+    expect(describeChange(from, to as never)).toEqual({ kind: "price", fromBRL: 30, toBRL: 20 });
   });
 });

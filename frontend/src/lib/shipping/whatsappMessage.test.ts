@@ -19,8 +19,8 @@ const noDays: ShippingOption = { ...pac, id: "nd", deliveryDaysMin: null, delive
 // Exterior: o cliente cadastra só o nome do serviço (carrier = service)
 const abroad: ShippingOption = { id: "intl-1", carrier: "DHL Express", service: "DHL Express", priceBRL: 210, deliveryDaysMin: 7, deliveryDaysMax: 15, kind: "quoted" };
 
-function stored(over: Partial<StoredShipping> & { options?: ShippingOption[]; mode?: "domestic" | "international"; notice?: "taxes_not_included" | null; unavailable?: ShippingUnavailableReason | null } = {}): StoredShipping {
-  const { options = [pac], mode = "domestic", notice = null, unavailable = null, ...rest } = over;
+function stored(over: Partial<StoredShipping> & { options?: ShippingOption[]; mode?: "domestic" | "international"; notice?: "taxes_not_included" | null; unavailable?: ShippingUnavailableReason | null; insuranceValueBRL?: number | null } = {}): StoredShipping {
+  const { options = [pac], mode = "domestic", notice = null, unavailable = null, insuranceValueBRL = null, ...rest } = over;
   return {
     version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP",
     quote: {
@@ -28,11 +28,14 @@ function stored(over: Partial<StoredShipping> & { options?: ShippingOption[]; mo
         destination: { country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP" },
         mode, options: unavailable ? [] : options, requiresConfirmation: false, notice,
         unavailable: unavailable ? { reason: unavailable } : null,
+        insuranceValueBRL,
       },
       signature: "sig", savedAt: NOW,
     },
     selection: unavailable ? null : options[0]?.id ?? null,
     arrangeChoice: null,
+    insuranceEnabled: true,
+    insuranceAcknowledged: false,
     ...rest,
   };
 }
@@ -140,6 +143,50 @@ describe("mensagem do WhatsApp — português (valores em R$)", () => {
     for (const s of [stored({}), intl({ options: [abroad] }), stored({ unavailable: "over_limits" }), technical()]) {
       expect(build("pt-BR", s)).not.toMatch(/Total estimado|estimativa|estimado/i);
     }
+  });
+});
+
+describe("mensagem do WhatsApp — seguro opcional (feat/seguro-opcional, só nacional)", () => {
+  const withInsurance = { ...pac, priceWithoutInsuranceBRL: 35 };
+
+  it("pt-BR, seguro incluído: 'Seguro do envio: Sim ({{value}})' antes do total", () => {
+    const msg = build("pt-BR", stored({ options: [withInsurance], insuranceValueBRL: 2500 }));
+    expect(msg).toContain("Seguro do envio: Sim (R$ 10,00)\n");
+    expect(msg.indexOf("Seguro do envio")).toBeLessThan(msg.indexOf("Total (produtos"));
+  });
+
+  it("pt-BR, seguro recusado: 'Seguro do envio: NÃO (cliente ciente do risco)'", () => {
+    const msg = build(
+      "pt-BR",
+      stored({ options: [withInsurance], insuranceValueBRL: 2500, insuranceEnabled: false, insuranceAcknowledged: true })
+    );
+    expect(msg).toContain("Seguro do envio: NÃO (cliente ciente do risco)\n");
+    expect(msg).toContain("Frete: Correios — PAC, R$ 35,00"); // frete já no preço sem seguro
+  });
+
+  it("en, seguro incluído: 'Shipping insurance: Yes ({{value}})' no dólar da cotação", () => {
+    const msg = build("en", stored({ options: [withInsurance], insuranceValueBRL: 2500 }), 5);
+    expect(msg).toContain("Shipping insurance: Yes ($2.00)\n"); // 10 / 5
+  });
+
+  it("en, seguro recusado: 'Shipping insurance: NO (customer acknowledged the risk)'", () => {
+    const msg = build(
+      "en",
+      stored({ options: [withInsurance], insuranceValueBRL: 2500, insuranceEnabled: false, insuranceAcknowledged: true }),
+      5
+    );
+    expect(msg).toContain("Shipping insurance: NO (customer acknowledged the risk)\n");
+  });
+
+  it("sem seguro opcional (opção sem priceWithoutInsuranceBRL, contrato antigo): nenhuma linha de seguro aparece", () => {
+    const msg = build("pt-BR", stored({})); // fixture pac padrão, sem priceWithoutInsuranceBRL
+    expect(msg).not.toMatch(/Seguro do envio/);
+  });
+
+  it("exterior: nunca mostra linha de seguro, mesmo com os campos preenchidos", () => {
+    const abroadWithInsurance = { ...abroad, priceWithoutInsuranceBRL: 180 };
+    const msg = build("pt-BR", intl({ options: [abroadWithInsurance], insuranceValueBRL: 500 }));
+    expect(msg).not.toMatch(/Seguro do envio/);
   });
 });
 

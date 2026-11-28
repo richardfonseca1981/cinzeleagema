@@ -47,6 +47,11 @@ export function OrderSummary({ totals, summary, exchangeRate }: OrderSummaryProp
           {t(`shipping.summary.arrangeHint.${summary.reason}`)}
         </p>
       )}
+      {summary.kind === "quoted" && summary.insuranceAvailable && (
+        <p className="mt-2 text-xs text-[#64748B]" data-testid="insurance-hint">
+          {t(summary.insuranceEnabled ? "shipping.summary.insuranceIncludedHint" : "shipping.summary.insuranceWaivedHint")}
+        </p>
+      )}
       {summary.kind !== "none" && !summary.fresh && (
         <p className="mt-2 text-xs text-[#64748B]" data-testid="recheck-hint">
           {t("shipping.summary.recheckHint")}

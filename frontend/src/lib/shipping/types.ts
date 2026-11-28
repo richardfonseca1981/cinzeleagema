@@ -25,6 +25,12 @@ export interface ShippingOption {
   // Frete DEFINITIVO: o valor devolvido (Melhor Envio ou tabela do cliente) é o
   // valor final. A interface não distingue "estimated" (legado do contrato).
   kind: "quoted" | "estimated";
+  // Preço da MESMA opção sem seguro (seguro opcional, só nacional — ver
+  // useShippingController.ts). Ausente/null/undefined = seguro não é opcional
+  // para esta opção (resposta antiga no cache do navegador, ou o backend
+  // sinalizou que a segunda cotação não tem essa opção): tratar sempre como
+  // "sempre com seguro", nunca lançar se faltar.
+  priceWithoutInsuranceBRL?: number | null;
 }
 
 export interface ShippingQuoteResult {
@@ -34,6 +40,9 @@ export interface ShippingQuoteResult {
   requiresConfirmation: boolean;
   notice: "taxes_not_included" | null;
   unavailable: null | { reason: ShippingUnavailableReason };
+  // Valor declarado (seguro) usado nesta cotação nacional. Ausente/null fora
+  // do Brasil, indisponível, ou resposta antiga guardada antes desta feature.
+  insuranceValueBRL?: number | null;
 }
 
 // POST /api/shipping/quote — postalCode é obrigatório só no Brasil (8 dígitos).

@@ -25,7 +25,8 @@ const result: ShippingQuoteResult = {
 const NOW = 1_800_000_000_000;
 const quote = (over: Partial<StoredQuote> = {}): StoredQuote => ({ result, signature: "a:1", savedAt: NOW, ...over });
 const stored = (over: Partial<StoredShipping> = {}): StoredShipping => ({
-  version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP", quote: quote(), selection: "1", arrangeChoice: null, ...over,
+  version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP", quote: quote(), selection: "1", arrangeChoice: null,
+  insuranceEnabled: true, insuranceAcknowledged: false, ...over,
 });
 
 describe("isQuoteValid — assinatura do carrinho e tempo", () => {
@@ -73,6 +74,7 @@ describe("parseStoredShipping — dado do disco pode estar corrompido", () => {
     const v1 = { ...stored(), version: 1, selection: "__arrange__" };
     expect(parseStoredShipping(JSON.stringify(v1))).toEqual({
       version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP", quote: null, selection: null, arrangeChoice: null,
+      insuranceEnabled: true, insuranceAcknowledged: false,
     });
   });
 
@@ -86,6 +88,12 @@ describe("parseStoredShipping — dado do disco pode estar corrompido", () => {
   it("descarta só a cotação quando ela está malformada, mantendo país e CEP", () => {
     const parsed = parseStoredShipping(JSON.stringify({ ...stored(), quote: { signature: 1 } }));
     expect(parsed).toMatchObject({ country: "BR", postalCode: "01001000", quote: null });
+  });
+
+  it("dado salvo ANTES do seguro opcional (sem insuranceEnabled/insuranceAcknowledged): cai no padrão seguro (com seguro, sem ciência)", () => {
+    const { insuranceEnabled, insuranceAcknowledged, ...withoutInsuranceFields } = stored();
+    const parsed = parseStoredShipping(JSON.stringify(withoutInsuranceFields));
+    expect(parsed).toMatchObject({ insuranceEnabled: true, insuranceAcknowledged: false });
   });
 });
 
