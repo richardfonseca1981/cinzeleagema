@@ -73,7 +73,10 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
       lines.push(
         summary.insuranceEnabled
           ? t("checkout.whatsappMessage.insuranceYes", { value: money(toDisplayCents(insuranceDeltaBRL(option) ?? 0, lang, rate)) })
-          : t("checkout.whatsappMessage.insuranceNo")
+          // "cliente ciente do risco" só quando a ciência foi de fato marcada
+          // (o checkout já bloqueia confirmar sem ela — ver insuranceBlocksProceeding
+          // em confirmFlow.ts — mas a mensagem nunca afirma isso por conta própria).
+          : t(summary.insuranceAcknowledged ? "checkout.whatsappMessage.insuranceNo" : "checkout.whatsappMessage.insuranceNoUnacknowledged")
       );
     }
     lines.push(t("checkout.whatsappMessage.totalWithShipping", { total: money(totals.totalCents) }));
