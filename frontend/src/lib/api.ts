@@ -155,6 +155,8 @@ export const api = {
     customerPhone: string;
     items: { productId: string; name: string; quantity: number; unitPrice: number }[];
     totalEstimate: number;
+    // Seguro opcional (feat/seguro-opcional) — null quando não se aplica.
+    shippingInsurance?: { included: boolean; valueBRL: number | null } | null;
   }) => request<CreateOrderResult>("/api/orders", { method: "POST", body: JSON.stringify(data) }),
   createProduct: (data: Record<string, unknown>) =>
     request<Product>("/api/products", { method: "POST", body: JSON.stringify(data) }),

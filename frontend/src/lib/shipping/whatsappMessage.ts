@@ -4,9 +4,9 @@ import { formatWeightSize, localizeProductName } from "../format";
 import { countryName } from "./countries";
 import { deliveryRangeText, optionLabel } from "./options";
 import { formatRateForMessage } from "../exchangeRateQuality";
-import { computeOrderTotals, formatCents, usesDollars } from "./money";
+import { computeOrderTotals, formatCents, toDisplayCents, usesDollars } from "./money";
 import { formatPostalCode } from "./postalCode";
-import { shippingAmountBRL, type MessageDestination, type UsableShippingSummary } from "./summary";
+import { insuranceDeltaBRL, shippingAmountBRL, type MessageDestination, type UsableShippingSummary } from "./summary";
 
 export interface WhatsAppMessageInput {
   t: TFunction;
@@ -67,6 +67,15 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
     // Frete definitivo: serviço, preço e prazo — nada de "a confirmar".
     lines.push(t(days ? "checkout.whatsappMessage.shippingWithDays" : "checkout.whatsappMessage.shipping", params));
     if (summary.taxesNotIncluded) lines.push(t("checkout.whatsappMessage.taxes"));
+    // Seguro opcional (só nacional, só quando a opção escolhida tem): registra
+    // a escolha do comprador — mesmo texto que o resumo do pedido mostrou.
+    if (summary.insuranceAvailable) {
+      lines.push(
+        summary.insuranceEnabled
+          ? t("checkout.whatsappMessage.insuranceYes", { value: money(toDisplayCents(insuranceDeltaBRL(option) ?? 0, lang, rate)) })
+          : t("checkout.whatsappMessage.insuranceNo")
+      );
+    }
     lines.push(t("checkout.whatsappMessage.totalWithShipping", { total: money(totals.totalCents) }));
   } else {
     lines.push(t("checkout.whatsappMessage.shippingArrange", { reason: t(`checkout.whatsappMessage.arrangeReason.${summary.reason}`) }));

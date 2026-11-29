@@ -22,6 +22,12 @@ const quoteRateLimiter = createIpRateLimiter({
   max: QUOTE_RATE_LIMIT_MAX_REQUESTS,
 });
 
+// Exposto só para os testes resetarem o estado do módulo entre casos (mesmo
+// padrão de quoteCache.ts/viaCep.ts).
+export function __resetShippingQuoteRateLimitForTests(): void {
+  quoteRateLimiter.__resetForTests();
+}
+
 shippingRouter.post(
   "/quote",
   quoteRateLimiter,

@@ -68,6 +68,84 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const QUOTE_RESULT_WITH_INSURANCE: ShippingQuoteResult = {
+  ...QUOTE_RESULT,
+  insuranceValueBRL: 2500,
+  options: QUOTE_RESULT.options.map((o) => ({ ...o, priceWithoutInsuranceBRL: o.priceBRL - 10 })),
+};
+
+describe("ShippingCalculator — seguro opcional (feat/seguro-opcional)", () => {
+  it("marcado por padrão depois de calcular, com o valor adicional e o texto de apoio", async () => {
+    vi.mocked(api.getShippingQuote).mockResolvedValue(QUOTE_RESULT_WITH_INSURANCE);
+    render(<Harness />);
+
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    const toggle = await screen.findByTestId("insurance-toggle");
+    const checkbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    const normalizeSpaces = (s: string | null) => (s ?? "").replace(/[  ]/g, " ");
+    expect(checkbox.checked).toBe(true);
+    expect(normalizeSpaces(toggle.textContent)).toContain("R$ 10,00");
+    expect(screen.queryByTestId("insurance-warning")).not.toBeInTheDocument();
+  });
+
+  it("desmarcar mostra o aviso e a ciência obrigatória; marcar de novo some com os dois e volta a marcar", async () => {
+    vi.mocked(api.getShippingQuote).mockResolvedValue(QUOTE_RESULT_WITH_INSURANCE);
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+    const toggle = await screen.findByTestId("insurance-toggle");
+    const mainCheckbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+
+    fireEvent.click(mainCheckbox);
+    expect(await screen.findByTestId("insurance-warning")).toBeInTheDocument();
+    const ack = screen.getByTestId("insurance-acknowledge") as HTMLInputElement;
+    expect(ack.checked).toBe(false);
+
+    fireEvent.click(ack);
+    expect(ack.checked).toBe(true);
+
+    // marcar o seguro de novo: ciência e aviso desaparecem
+    fireEvent.click(mainCheckbox);
+    expect(mainCheckbox.checked).toBe(true);
+    expect(screen.queryByTestId("insurance-warning")).not.toBeInTheDocument();
+  });
+
+  it("seguro não opcional para a opção (sem priceWithoutInsuranceBRL): a caixa nem aparece", async () => {
+    vi.mocked(api.getShippingQuote).mockResolvedValue(QUOTE_RESULT); // sem priceWithoutInsuranceBRL
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    await screen.findByText("Correios — PAC");
+    expect(screen.queryByTestId("insurance-toggle")).not.toBeInTheDocument();
+  });
+
+  it("os selos 'Mais barato'/'Mais rápido' recalculam sob o modo sem seguro", async () => {
+    const result: ShippingQuoteResult = {
+      ...QUOTE_RESULT_WITH_INSURANCE,
+      options: [
+        { id: "opt-cheap", carrier: "Correios", service: "PAC", priceBRL: 30, priceWithoutInsuranceBRL: 28, deliveryDaysMin: 5, deliveryDaysMax: 8, kind: "quoted" },
+        { id: "opt-fast", carrier: "Correios", service: "SEDEX", priceBRL: 40, priceWithoutInsuranceBRL: 5, deliveryDaysMin: 2, deliveryDaysMax: 3, kind: "quoted" },
+      ],
+    };
+    vi.mocked(api.getShippingQuote).mockResolvedValue(result);
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    const toggle = await screen.findByTestId("insurance-toggle");
+    // Com seguro: PAC (30) é a mais barata.
+    expect(screen.getByText("Mais barato").closest("label")?.textContent).toContain("Correios — PAC");
+
+    const mainCheckbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    fireEvent.click(mainCheckbox); // desliga o seguro
+    // Sem seguro: SEDEX (5) fica mais barata que PAC (28).
+    expect(screen.getByText("Mais barato").closest("label")?.textContent).toContain("Correios — SEDEX");
+  });
+});
+
 describe("ShippingCalculator — evento shipping_quote (GA4)", () => {
   it("dispara shipping_quote com país, cidade/estado e o preço mais barato — nunca o CEP", async () => {
     render(<Harness />);

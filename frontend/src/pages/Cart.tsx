@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useCart } from "../lib/cart";
 import { formatPrice, formatWeightSize, localizeProductName } from "../lib/format";
 import { computeOrderTotals, formatCents } from "../lib/shipping/money";
-import { canProceedToCheckout } from "../lib/shipping/confirmFlow";
+import { canProceedToCheckout, insuranceBlocksProceeding } from "../lib/shipping/confirmFlow";
 import { shippingAmountBRL } from "../lib/shipping/summary";
 import { useShippingController } from "../lib/shipping/useShippingController";
 import { OrderSummary } from "../components/shipping/OrderSummary";
@@ -28,7 +28,8 @@ export function Cart() {
     exchangeRate
   );
 
-  const canProceed = canProceedToCheckout(shipping.summary);
+  const insuranceBlocked = insuranceBlocksProceeding(shipping.summary);
+  const canProceed = canProceedToCheckout(shipping.summary) && !insuranceBlocked;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#1A1A1A]">
@@ -103,7 +104,12 @@ export function Cart() {
             >
               {t("cart.checkout")}
             </button>
-            {!canProceed && (
+            {!canProceed && insuranceBlocked && (
+              <p className="mt-2 text-center text-sm text-[#64748B]" data-testid="insurance-blocks-proceed">
+                {t("shipping.insurance.acknowledgeToProceed")}
+              </p>
+            )}
+            {!canProceed && !insuranceBlocked && (
               <p className="mt-2 text-center text-sm text-[#64748B]" data-testid="calculate-to-continue">
                 {t("shipping.proceed.calculateFirst")}
               </p>

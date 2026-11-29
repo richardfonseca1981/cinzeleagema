@@ -8,6 +8,7 @@ import { cartSignature } from "../lib/shipping/cartSignature";
 import {
   confirmShipping,
   destinationState,
+  insuranceBlocksProceeding,
   withArrangeChoice,
   type ShippingChange,
 } from "../lib/shipping/confirmFlow";
@@ -182,6 +183,17 @@ export function Checkout() {
       unitPrice: item.unitPrice,
     }));
 
+    // Único registro persistido do pedido além da mensagem de WhatsApp (ver
+    // CONTEXT.md): quando o FluxioDesk está configurado, é assim que a
+    // escolha do seguro chega até ele. null quando não se aplica (seguro não
+    // opcional nesta cotação — internacional, "a combinar" ou opção sem
+    // seguro opcional).
+    const shippingInsurance =
+      finalSummary.kind === "quoted" && finalSummary.insuranceAvailable
+        ? { included: finalSummary.insuranceEnabled, valueBRL: finalSummary.insuranceValueBRL }
+        : null;
+    const insuranceAnalyticsValue = shippingInsurance ? (shippingInsurance.included ? "included" : "declined") : "not_applicable";
+
     let delivered = false;
     try {
       const result = await api.createOrder({
@@ -189,6 +201,7 @@ export function Checkout() {
         customerPhone: normalizedPhone,
         items: orderItems,
         totalEstimate,
+        shippingInsurance,
       });
       delivered = result.delivered;
     } catch {
@@ -198,7 +211,7 @@ export function Checkout() {
     if (delivered) {
       clear();
       setSentVia("fluxiodesk");
-      trackEvent("generate_lead", { method: "fluxiodesk", value: totalEstimate, currency: "BRL" });
+      trackEvent("generate_lead", { method: "fluxiodesk", value: totalEstimate, currency: "BRL", shipping_insurance: insuranceAnalyticsValue });
     } else {
       if (WHATSAPP_NUMBER) {
         const message = buildWhatsAppMessage({
@@ -220,7 +233,7 @@ export function Checkout() {
       }
       clear();
       setSentVia("whatsapp");
-      trackEvent("generate_lead", { method: "whatsapp", value: totalEstimate, currency: "BRL" });
+      trackEvent("generate_lead", { method: "whatsapp", value: totalEstimate, currency: "BRL", shipping_insurance: insuranceAnalyticsValue });
     }
 
     setSending(false);
@@ -230,6 +243,9 @@ export function Checkout() {
   // Sem frete utilizável e sem destino para calcular: só o carrinho resolve.
   const mustGoToCart = summary.kind === "none" && !canQuoteHere;
   const issueMessage = failure ? describeIssue({ type: "technical", cause: failure }) : null;
+  // Seguro recusado sem a ciência obrigatória: só se resolve voltando ao
+  // carrinho (é lá que está a caixa de ciência).
+  const insuranceBlocked = insuranceBlocksProceeding(summary);
 
   if (items.length === 0 && !sentVia) {
     return (
@@ -300,6 +316,14 @@ export function Checkout() {
               <span className="text-[#64748B]">{t("checkout.needsDestination")} </span>
               <Link to="/carrinho" className="font-medium text-[#C78F50] underline underline-offset-2">
                 {t("shipping.summary.calculateInCart")}
+              </Link>
+            </p>
+          )}
+          {insuranceBlocked && (
+            <p className="mt-2 text-sm" data-testid="insurance-blocked">
+              <span className="text-[#64748B]">{t("shipping.insurance.acknowledgeToProceed")} </span>
+              <Link to="/carrinho" className="font-medium text-[#C78F50] underline underline-offset-2">
+                {t("shipping.summary.backToCart")}
               </Link>
             </p>
           )}
@@ -378,7 +402,7 @@ export function Checkout() {
           </div>
           <button
             type="submit"
-            disabled={sending || checking || mustGoToCart || failure !== null || blocked !== null}
+            disabled={sending || checking || mustGoToCart || failure !== null || blocked !== null || insuranceBlocked}
             className="w-full rounded-lg bg-[#C78F50] px-4 py-3 font-semibold text-[#010B1A] transition hover:bg-[#B37D3F] disabled:opacity-50"
           >
             {checking ? t("checkout.checkingShipping") : sending ? t("checkout.sending") : t("checkout.submit")}

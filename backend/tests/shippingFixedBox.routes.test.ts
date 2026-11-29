@@ -125,11 +125,15 @@ describe("POST /api/shipping/quote — caixa fixa", () => {
     await quoteBody(plain.id);
     await quoteBody(legacy.id);
 
+    // Cada consulta faz DUAS chamadas à Melhor Envio (seguro opcional: com e
+    // sem valor declarado — ver quoteService.ts) — 4 no total para as 2 peças.
     const bodies = fetchMock.mock.calls
       .filter((c) => String(c[0]).includes("melhorenvio.com.br"))
       .map((c) => JSON.parse(c[1].body).products);
-    expect(bodies).toHaveLength(2);
-    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies).toHaveLength(4);
+    // peça "plain" (com seguro, sem seguro) === peça "legacy" (com seguro, sem seguro)
+    expect(bodies[0]).toEqual(bodies[2]);
+    expect(bodies[1]).toEqual(bodies[3]);
   });
 
   it("responde over_limits sem chamar o provedor para peça maior que 25 cm", async () => {

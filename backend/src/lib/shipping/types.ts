@@ -59,17 +59,32 @@ export interface ShippingProvider {
   calculate(input: ShippingCalculationInput): Promise<ShippingProviderResult>;
 }
 
+// Opção de frete com a escolha de seguro (só nacional — ver insuranceOptional.ts).
+// `priceWithoutInsuranceBRL` é o preço da MESMA opção (mesmo id) com valor
+// declarado mínimo/zero; null quando a segunda cotação falhou ou essa opção
+// não apareceu nela — nesses casos o seguro NÃO é opcional ali: o frontend
+// nunca mostra a escolha para essa opção, só o preço com seguro (`priceBRL`,
+// que nunca muda de significado — mantém compatibilidade com quem já lê o
+// contrato antigo).
+export interface ShippingOptionWithInsuranceChoice extends ShippingOption {
+  priceWithoutInsuranceBRL: number | null;
+}
+
 // Contrato de resposta de POST /api/shipping/quote — consumido pelo
 // frontend na Parte 2. Nunca contém texto pronto em nenhum idioma: o
 // frontend traduz a partir dos códigos (mode/kind/notice/unavailable.reason).
 export interface ShippingQuoteResult {
   destination: { country: string; postalCode: string; city: string | null; state: string | null };
   mode: "domestic" | "international";
-  options: ShippingOption[];
+  options: ShippingOptionWithInsuranceChoice[];
   // Sempre false desde que o frete é definitivo (campo mantido no contrato).
   requiresConfirmation: boolean;
   // "taxes_not_included": em TODO destino fora do Brasil (inclusive quando
   // indisponível) — nenhum cálculo cobre impostos de importação.
   notice: "taxes_not_included" | null;
   unavailable: null | { reason: ShippingUnavailableReason };
+  // Valor declarado (seguro) usado NESTA cotação nacional — soma dos preços
+  // reais dos itens (shipment.ts). null fora do Brasil ou quando indisponível:
+  // o seguro opcional só existe para frete nacional cotado.
+  insuranceValueBRL: number | null;
 }

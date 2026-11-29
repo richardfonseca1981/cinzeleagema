@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { QUOTE_CACHE_TTL_MS, type StoredShipping } from "./storage";
-import { destinationFor, resolveShippingSummary, sameShipping, shippingAmountBRL } from "./summary";
+import { destinationFor, insuranceDeltaBRL, resolveShippingSummary, sameShipping, shippingAmountBRL } from "./summary";
 import type { ShippingOption, ShippingQuoteResult, ShippingUnavailableReason } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -17,7 +17,8 @@ const unavailable = (reason: ShippingUnavailableReason, over: Partial<ShippingQu
 
 const stored = (over: Partial<StoredShipping> = {}): StoredShipping => ({
   version: 2, country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP",
-  quote: { result: result([pac, sedex]), signature: "a:1", savedAt: NOW }, selection: "pac", arrangeChoice: null, ...over,
+  quote: { result: result([pac, sedex]), signature: "a:1", savedAt: NOW }, selection: "pac", arrangeChoice: null,
+  insuranceEnabled: true, insuranceAcknowledged: false, ...over,
 });
 const withQuote = (r: ShippingQuoteResult, over: Partial<StoredShipping> = {}) =>
   stored({ quote: { result: r, signature: "a:1", savedAt: NOW }, selection: null, ...over });
@@ -128,6 +129,90 @@ describe("sameShipping — o que o comprador estava vendo é o que vale?", () =>
     expect(sameShipping(a, { ...a, fresh: false })).toBe(true);
     expect(sameShipping(a, { ...a, reason: "no_rates_configured" })).toBe(false);
     expect(sameShipping(a, quoted(pac))).toBe(false);
+  });
+});
+
+describe("seguro opcional (feat/seguro-opcional, só nacional)", () => {
+  const withInsurance = { ...pac, priceWithoutInsuranceBRL: 22 };
+  const resultWithInsurance = (options = [withInsurance]) => result(options, { insuranceValueBRL: 2500 });
+
+  it("opção com priceWithoutInsuranceBRL e insuranceValueBRL na cotação: insuranceAvailable true, seguro marcado por padrão", () => {
+    const s = resolveShippingSummary(withQuote(resultWithInsurance(), { selection: "pac" }), "a:1", NOW);
+    expect(s).toMatchObject({ kind: "quoted", insuranceAvailable: true, insuranceEnabled: true, insuranceAcknowledged: false, insuranceValueBRL: 2500 });
+    expect(shippingAmountBRL(s)).toBe(30); // com seguro: priceBRL normal
+  });
+
+  it("seguro recusado (insuranceEnabled:false no storage): shippingAmountBRL usa priceWithoutInsuranceBRL", () => {
+    const s = resolveShippingSummary(withQuote(resultWithInsurance(), { selection: "pac", insuranceEnabled: false, insuranceAcknowledged: true }), "a:1", NOW);
+    expect(s).toMatchObject({ insuranceEnabled: false, insuranceAcknowledged: true });
+    expect(shippingAmountBRL(s)).toBe(22);
+  });
+
+  it("opção sem priceWithoutInsuranceBRL (seguro não opcional ali): insuranceAvailable false, enabled/acknowledged fixos mesmo com storage dizendo o contrário", () => {
+    const s = resolveShippingSummary(
+      withQuote(result([pac], { insuranceValueBRL: 2500 }), { selection: "pac", insuranceEnabled: false, insuranceAcknowledged: true }),
+      "a:1",
+      NOW
+    );
+    expect(s).toMatchObject({ insuranceAvailable: false, insuranceEnabled: true, insuranceAcknowledged: false, insuranceValueBRL: null });
+    expect(shippingAmountBRL(s)).toBe(30);
+  });
+
+  it("compatibilidade de implantação: resposta do backend ANTIGO (sem priceWithoutInsuranceBRL/insuranceValueBRL — campos AUSENTES, não null) é tratada como seguro não opcional, igual ao comportamento de antes desta feature", () => {
+    // Round-trip real por JSON (não só objeto JS sem a chave): simula
+    // exatamente o que chegaria pela rede de um backend anterior a esta
+    // feature, onde os campos não existem no contrato nenhum.
+    const oldBackendResult = JSON.parse(
+      JSON.stringify({
+        destination: { country: "BR", postalCode: "01001000", city: "São Paulo", state: "SP" },
+        mode: "domestic",
+        options: [{ id: "pac", carrier: "Correios", service: "PAC", priceBRL: 30, deliveryDaysMin: 5, deliveryDaysMax: 8, kind: "quoted" }],
+        requiresConfirmation: false,
+        notice: null,
+        unavailable: null,
+        // insuranceValueBRL propositalmente OMITIDO
+      })
+    ) as ShippingQuoteResult;
+    expect("insuranceValueBRL" in oldBackendResult).toBe(false);
+    expect("priceWithoutInsuranceBRL" in oldBackendResult.options[0]).toBe(false);
+
+    const s = resolveShippingSummary(withQuote(oldBackendResult, { selection: "pac" }), "a:1", NOW);
+    expect(s).toMatchObject({
+      kind: "quoted",
+      insuranceAvailable: false,
+      insuranceEnabled: true,
+      insuranceAcknowledged: false,
+      insuranceValueBRL: null,
+    });
+    // priceBRL continua com o MESMO significado (valor final, com seguro
+    // embutido como sempre foi) — nenhuma caixa de seguro é exibida.
+    expect(shippingAmountBRL(s)).toBe(30);
+  });
+
+  it("exterior nunca tem seguro opcional, mesmo com os campos preenchidos", () => {
+    const intlOption = { ...dhl, priceWithoutInsuranceBRL: 180 };
+    const s = resolveShippingSummary(
+      stored({
+        country: "US",
+        quote: { result: result([intlOption], { mode: "international", notice: "taxes_not_included", insuranceValueBRL: 500 }), signature: "a:1", savedAt: NOW },
+        selection: "intl-1",
+      }),
+      "a:1",
+      NOW
+    );
+    expect(s).toMatchObject({ insuranceAvailable: false, insuranceEnabled: true, insuranceValueBRL: null });
+  });
+
+  it("insuranceDeltaBRL: diferença entre com e sem seguro; null quando não opcional", () => {
+    expect(insuranceDeltaBRL(withInsurance)).toBe(8);
+    expect(insuranceDeltaBRL(pac)).toBeNull();
+  });
+
+  it("sameShipping distingue a MESMA opção com seguro ligado/desligado", () => {
+    const on = resolveShippingSummary(withQuote(resultWithInsurance(), { selection: "pac", insuranceEnabled: true }), "a:1", NOW);
+    const off = resolveShippingSummary(withQuote(resultWithInsurance(), { selection: "pac", insuranceEnabled: false }), "a:1", NOW);
+    expect(sameShipping(on, off)).toBe(false);
+    expect(sameShipping(on, on)).toBe(true);
   });
 });
 

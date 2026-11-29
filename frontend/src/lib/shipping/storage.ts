@@ -33,10 +33,27 @@ export interface StoredShipping {
   // id da opção escolhida (ou null)
   selection: string | null;
   arrangeChoice: StoredArrangeChoice | null;
+  // Seguro opcional (feat/seguro-opcional, só nacional): marcado por padrão a
+  // cada cotação nova (ver applyQuote em confirmFlow.ts). `insuranceAcknowledged`
+  // só importa enquanto `insuranceEnabled` é false — é a "ciência" obrigatória
+  // para seguir sem seguro; volta a false sempre que o seguro é marcado de novo.
+  insuranceEnabled: boolean;
+  insuranceAcknowledged: boolean;
 }
 
 export function emptyStoredShipping(): StoredShipping {
-  return { version: 2, country: "BR", postalCode: "", city: null, state: null, quote: null, selection: null, arrangeChoice: null };
+  return {
+    version: 2,
+    country: "BR",
+    postalCode: "",
+    city: null,
+    state: null,
+    quote: null,
+    selection: null,
+    arrangeChoice: null,
+    insuranceEnabled: true,
+    insuranceAcknowledged: false,
+  };
 }
 
 export function isQuoteValid(quote: StoredQuote | null, currentSignature: string, now: number): boolean {
@@ -65,7 +82,7 @@ export function parseStoredShipping(raw: string | null): StoredShipping | null {
       city: typeof data.city === "string" ? data.city : null,
       state: typeof data.state === "string" ? data.state : null,
     };
-    if (data.version === 1) return { ...base, quote: null, selection: null, arrangeChoice: null };
+    if (data.version === 1) return { ...base, quote: null, selection: null, arrangeChoice: null, insuranceEnabled: true, insuranceAcknowledged: false };
 
     const quote = data.quote;
     const validQuote =
@@ -89,6 +106,9 @@ export function parseStoredShipping(raw: string | null): StoredShipping | null {
       quote: validQuote,
       selection: typeof data.selection === "string" ? data.selection : null,
       arrangeChoice: validChoice,
+      // Ausentes em dado salvo antes desta feature — padrão seguro (com seguro).
+      insuranceEnabled: typeof data.insuranceEnabled === "boolean" ? data.insuranceEnabled : true,
+      insuranceAcknowledged: typeof data.insuranceAcknowledged === "boolean" ? data.insuranceAcknowledged : false,
     };
   } catch {
     return null;
@@ -115,5 +135,5 @@ export function saveStoredShipping(state: StoredShipping): void {
 export function clearStoredQuote(): void {
   const current = loadStoredShipping();
   if (!current) return;
-  saveStoredShipping({ ...current, quote: null, selection: null, arrangeChoice: null });
+  saveStoredShipping({ ...current, quote: null, selection: null, arrangeChoice: null, insuranceEnabled: true, insuranceAcknowledged: false });
 }
