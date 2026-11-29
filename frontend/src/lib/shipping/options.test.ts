@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { TFunction } from "i18next";
-import { cheapestOption, deliveryRangeText, effectivePriceBRL, optionLabel, pickBadges, selectionAfterQuote } from "./options";
+import { cheapestOption, deliveryRangeText, effectivePriceBRL, optionLabel, pickBadges, selectionAfterQuote, sortedByMode } from "./options";
 import type { ShippingOption, ShippingQuoteResult } from "./types";
 import { makeT } from "./testHelpers";
 
@@ -33,6 +33,33 @@ describe("effectivePriceBRL — seguro opcional (feat/seguro-opcional)", () => {
     const c = { ...opt("c", 60, 5, 8), priceWithoutInsuranceBRL: 10 }; // sem seguro vira a mais barata
     const withoutInsurance2 = [a, b, c].map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, false) }));
     expect(pickBadges(withoutInsurance2).cheapestId).toBe("c");
+  });
+});
+
+describe("sortedByMode — ordem dos cartões segue o preço EFETIVO do modo atual", () => {
+  it("com seguro: ordena por priceBRL (ignora priceWithoutInsuranceBRL)", () => {
+    const a = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 10 };
+    const b = { ...opt("b", 30, 5, 8), priceWithoutInsuranceBRL: 25 };
+    expect(sortedByMode([a, b], true).map((o) => o.id)).toEqual(["b", "a"]);
+  });
+
+  it("sem seguro: reordena pelo priceWithoutInsuranceBRL — a vencedora pode trocar", () => {
+    const a = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 10 };
+    const b = { ...opt("b", 30, 5, 8), priceWithoutInsuranceBRL: 25 };
+    expect(sortedByMode([a, b], false).map((o) => o.id)).toEqual(["a", "b"]);
+  });
+
+  it("opção sem priceWithoutInsuranceBRL (seguro não opcional ali): no modo sem seguro, cai no priceBRL cheio", () => {
+    const comSeguroObrigatorio = opt("fixo", 40, 5, 8); // sem priceWithoutInsuranceBRL
+    const semSeguroOpcional = { ...opt("opcional", 35, 5, 8), priceWithoutInsuranceBRL: 15 };
+    // Sem seguro: "opcional" cai para 15 (< 40 do "fixo") e vira a primeira.
+    expect(sortedByMode([comSeguroObrigatorio, semSeguroOpcional], false).map((o) => o.id)).toEqual(["opcional", "fixo"]);
+  });
+
+  it("devolve as opções originais (sem sobrescrever priceBRL/demais campos)", () => {
+    const a = { ...opt("a", 50, 5, 8), priceWithoutInsuranceBRL: 10 };
+    const [first] = sortedByMode([a], false);
+    expect(first).toEqual(a); // priceBRL ainda é 50 (o valor COM seguro), não 10
   });
 });
 

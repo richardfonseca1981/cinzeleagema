@@ -74,6 +74,16 @@ export function pickBadges(options: ShippingOption[]): Badges {
   return { cheapestId: cheapestWins ? cheapest.id : null, fastestId: fastestWins ? fastest.id : null };
 }
 
+// Lista de opções na ordem do preço EFETIVO no modo atual do seguro (mesma
+// regra dos selos — ver effectivePriceBRL): cartões e "Mais barato" nunca
+// divergem sobre qual opção é a mais barata.
+export function sortedByMode(options: ShippingOption[], insuranceEnabled: boolean): ShippingOption[] {
+  const withEffectivePrice = options.map((o) => ({ ...o, priceBRL: effectivePriceBRL(o, insuranceEnabled) }));
+  const order = sortedBy(withEffectivePrice, comparePrice).map((o) => o.id);
+  const byId = new Map(options.map((o) => [o.id, o]));
+  return order.map((id) => byId.get(id) as ShippingOption);
+}
+
 // "5 a 8 dias", "5 dias", "1 dia" — ou null quando o prazo é desconhecido.
 // Só "dias": a unidade (corridos × úteis) não foi confirmada na documentação.
 export function deliveryRangeText(t: TFunction, min: number | null, max: number | null): string | null {

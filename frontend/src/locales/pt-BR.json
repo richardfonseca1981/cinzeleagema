@@ -237,6 +237,7 @@
       "shippingWithDays": "Frete: {{service}}, {{price}}, {{days}}",
       "insuranceYes": "Seguro do envio: Sim ({{value}})",
       "insuranceNo": "Seguro do envio: NÃO (cliente ciente do risco)",
+      "insuranceNoUnacknowledged": "Seguro do envio: NÃO",
       "arrangeReason": {
         "over_limits": "peça ou pedido grande demais para a embalagem padrão",
         "no_rates_configured": "sem tabela de frete para este país",
@@ -289,7 +290,8 @@
       "support": "Cobre extravio, roubo e avaria no transporte até o valor da peça ({{itemValue}}), conforme as regras da transportadora. Recomendado, principalmente para peças frágeis ou de maior valor.",
       "warning": "Atenção: sem o seguro, se a peça for extraviada, roubada ou danificada no transporte, a transportadora não ressarcirá o valor dela, e esse risco será seu.",
       "acknowledgment": "Estou ciente e quero seguir sem o seguro do envio.",
-      "acknowledgeToProceed": "Para continuar sem o seguro do envio, marque a ciência no carrinho."
+      "acknowledgeToProceed": "Para continuar sem o seguro do envio, marque a ciência no carrinho.",
+      "alwaysIncludedHint": "Preço já inclui seguro"
     },
     "delivery": {
       "days_one": "{{count}} dia",
@@ -324,7 +326,8 @@
       "recheckHint": "Vamos conferir o valor do frete ao confirmar o pedido.",
       "backToCart": "Voltar ao carrinho",
       "insuranceIncludedHint": "Seguro do envio incluído.",
-      "insuranceWaivedHint": "Frete sem seguro — você está ciente do risco."
+      "insuranceUnacknowledgedHint": "Frete sem seguro. Confirme a ciência do risco para continuar.",
+      "insuranceWaivedHint": "Frete sem seguro, você está ciente do risco."
     },
     "postalCodeInvalid": "CEP inválido. Informe os 8 dígitos do CEP.",
     "arrangeChosen": "Tudo certo: o pedido será fechado com o frete a combinar com nosso atendimento.",

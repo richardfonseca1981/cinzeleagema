@@ -68,6 +68,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// toLocaleString("pt-BR", {style:"currency"}) usa NBSP entre "R$" e o valor.
+const normalizeSpaces = (s: string | null) => (s ?? "").replace(/[  ]/g, " ");
+
 const QUOTE_RESULT_WITH_INSURANCE: ShippingQuoteResult = {
   ...QUOTE_RESULT,
   insuranceValueBRL: 2500,
@@ -120,6 +123,82 @@ describe("ShippingCalculator — seguro opcional (feat/seguro-opcional)", () => 
 
     await screen.findByText("Correios — PAC");
     expect(screen.queryByTestId("insurance-toggle")).not.toBeInTheDocument();
+  });
+
+  it("cartões mostram o preço SEM seguro quando a caixa está desmarcada, e voltam ao preço COM seguro ao marcar de novo", async () => {
+    vi.mocked(api.getShippingQuote).mockResolvedValue(QUOTE_RESULT_WITH_INSURANCE); // PAC 25/15, SEDEX 40/30
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    const toggle = await screen.findByTestId("insurance-toggle");
+    const pacCard = (await screen.findByText("Correios — PAC")).closest("label") as HTMLElement;
+    const sedexCard = screen.getByText("Correios — SEDEX").closest("label") as HTMLElement;
+    // Com seguro (padrão): preço cheio em cada cartão.
+    expect(normalizeSpaces(pacCard.textContent)).toContain("R$ 25,00");
+    expect(normalizeSpaces(sedexCard.textContent)).toContain("R$ 40,00");
+
+    const mainCheckbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    fireEvent.click(mainCheckbox); // desliga o seguro
+    expect(normalizeSpaces(pacCard.textContent)).toContain("R$ 15,00");
+    expect(normalizeSpaces(sedexCard.textContent)).toContain("R$ 30,00");
+    expect(normalizeSpaces(pacCard.textContent)).not.toContain("R$ 25,00");
+
+    fireEvent.click(mainCheckbox); // liga de novo
+    expect(normalizeSpaces(pacCard.textContent)).toContain("R$ 25,00");
+    expect(normalizeSpaces(sedexCard.textContent)).toContain("R$ 40,00");
+  });
+
+  it("opção sem priceWithoutInsuranceBRL (seguro não opcional nela): sem seguro geral desligado, continua mostrando o preço com seguro E o aviso discreto", async () => {
+    const result: ShippingQuoteResult = {
+      ...QUOTE_RESULT_WITH_INSURANCE,
+      options: [
+        { id: "opt-cheap", carrier: "Correios", service: "PAC", priceBRL: 25, priceWithoutInsuranceBRL: 15, deliveryDaysMin: 5, deliveryDaysMax: 8, kind: "quoted" },
+        { id: "opt-fixo", carrier: "Correios", service: "SEDEX", priceBRL: 40, deliveryDaysMin: 2, deliveryDaysMax: 3, kind: "quoted" }, // sem priceWithoutInsuranceBRL
+      ],
+    };
+    vi.mocked(api.getShippingQuote).mockResolvedValue(result);
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    const toggle = await screen.findByTestId("insurance-toggle");
+    const sedexCard = (await screen.findByText("Correios — SEDEX")).closest("label") as HTMLElement;
+    expect(sedexCard.textContent).not.toContain("Preço já inclui seguro"); // seguro ligado: sem aviso extra
+
+    const mainCheckbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    fireEvent.click(mainCheckbox); // desliga o seguro geral
+    expect(normalizeSpaces(sedexCard.textContent)).toContain("R$ 40,00"); // preço não muda: seguro embutido
+    expect(sedexCard.textContent).toContain("Preço já inclui seguro");
+    const pacCard = screen.getByText("Correios — PAC").closest("label") as HTMLElement;
+    expect(normalizeSpaces(pacCard.textContent)).toContain("R$ 15,00");
+    expect(pacCard.textContent).not.toContain("Preço já inclui seguro");
+  });
+
+  it("ordem dos cartões segue o preço efetivo do modo atual (reordena ao desmarcar o seguro)", async () => {
+    const result: ShippingQuoteResult = {
+      ...QUOTE_RESULT_WITH_INSURANCE,
+      options: [
+        { id: "opt-cheap", carrier: "Correios", service: "PAC", priceBRL: 30, priceWithoutInsuranceBRL: 28, deliveryDaysMin: 5, deliveryDaysMax: 8, kind: "quoted" },
+        { id: "opt-fast", carrier: "Correios", service: "SEDEX", priceBRL: 40, priceWithoutInsuranceBRL: 5, deliveryDaysMin: 2, deliveryDaysMax: 3, kind: "quoted" },
+      ],
+    };
+    vi.mocked(api.getShippingQuote).mockResolvedValue(result);
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular frete" }));
+
+    const toggle = await screen.findByTestId("insurance-toggle");
+    await screen.findByText("Correios — PAC");
+    const labelsInOrder = () => Array.from(screen.getAllByRole("radio")).map((input) => input.closest("label")?.textContent ?? "");
+
+    // Com seguro: PAC (30) vem antes de SEDEX (40).
+    expect(labelsInOrder()[0]).toContain("Correios — PAC");
+
+    const mainCheckbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    fireEvent.click(mainCheckbox); // desliga o seguro
+    // Sem seguro: SEDEX (5) fica mais barata que PAC (28) — a ordem troca.
+    expect(labelsInOrder()[0]).toContain("Correios — SEDEX");
   });
 
   it("os selos 'Mais barato'/'Mais rápido' recalculam sob o modo sem seguro", async () => {

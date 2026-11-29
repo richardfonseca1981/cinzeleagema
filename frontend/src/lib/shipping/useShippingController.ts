@@ -14,7 +14,7 @@ import {
   issueFromUnavailableReason,
   type ShippingIssue,
 } from "./errors";
-import { cheapestOption, effectivePriceBRL, pickBadges, selectionAfterQuote } from "./options";
+import { cheapestOption, effectivePriceBRL, pickBadges, selectionAfterQuote, sortedByMode } from "./options";
 import {
   digitsOnly,
   isCompleteBrazilianPostalCode,
@@ -336,6 +336,12 @@ export function useShippingController(items: CartItem[]) {
   );
   const badges = useMemo(() => pickBadges(effectiveOptions), [effectiveOptions]);
   const cheapest = useMemo(() => cheapestOption(effectiveOptions), [effectiveOptions]);
+  // Cartões na mesma ordem dos selos (preço efetivo), mas com os campos
+  // originais da opção — quem exibe decide qual preço mostrar.
+  const sortedOptions = useMemo(
+    () => (result ? sortedByMode(result.options, insuranceEnabled) : []),
+    [result, insuranceEnabled]
+  );
 
   return {
     country,
@@ -348,6 +354,7 @@ export function useShippingController(items: CartItem[]) {
     postalError,
     quoteState,
     result,
+    sortedOptions,
     badges,
     cheapestId: cheapest?.id ?? null,
     selection,

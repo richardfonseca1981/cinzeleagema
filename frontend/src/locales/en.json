@@ -237,6 +237,7 @@
       "shippingWithDays": "Shipping: {{service}}, {{price}}, {{days}}",
       "insuranceYes": "Shipping insurance: Yes ({{value}})",
       "insuranceNo": "Shipping insurance: NO (customer acknowledged the risk)",
+      "insuranceNoUnacknowledged": "Shipping insurance: NO",
       "arrangeReason": {
         "over_limits": "piece or order too large for the standard packaging",
         "no_rates_configured": "no shipping table for this country",
@@ -306,7 +307,8 @@
       "support": "Covers loss, theft and damage in transit up to the item's value ({{itemValue}}), according to the carrier's rules. Recommended, especially for fragile or higher-value pieces.",
       "warning": "Warning: without insurance, if the item is lost, stolen or damaged in transit, the carrier will not reimburse its value, and you assume that risk.",
       "acknowledgment": "I understand and I want to proceed without shipping insurance.",
-      "acknowledgeToProceed": "To continue without shipping insurance, confirm you acknowledge the risk in the cart."
+      "acknowledgeToProceed": "To continue without shipping insurance, confirm you acknowledge the risk in the cart.",
+      "alwaysIncludedHint": "Price already includes insurance"
     },
     "delivery": {
       "days_one": "{{count}} day",
@@ -341,7 +343,8 @@
       "recheckHint": "We'll double-check the shipping price when you confirm the order.",
       "backToCart": "Back to the cart",
       "insuranceIncludedHint": "Shipping insurance included.",
-      "insuranceWaivedHint": "Shipping without insurance — you acknowledged the risk."
+      "insuranceUnacknowledgedHint": "Shipping without insurance. Confirm that you understand the risk to continue.",
+      "insuranceWaivedHint": "Shipping without insurance, you have acknowledged the risk."
     },
     "postalCodeInvalid": "Invalid postal code. Enter all 8 digits of the CEP.",
     "arrangeChosen": "All set: the order will be placed with shipping to be arranged with our team.",
