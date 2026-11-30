@@ -21,8 +21,6 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional().default(""),
   REMBG_SERVICE_URL: z.string().optional().default("http://localhost:8001"),
   REMBG_SERVICE_SECRET: z.string().optional().default(""),
-  FLUXIODESK_API_URL: z.string().optional().default(""),
-  FLUXIODESK_API_KEY: z.string().optional().default(""),
 
   // Frete nacional (Melhor Envio, só o endpoint de cálculo — ver
   // lib/shipping/melhorEnvioProvider.ts). Tudo opcional no boot: sem token
