@@ -51,6 +51,17 @@ const envSchema = z.object({
   // — sempre o host com "www", mesmo domínio do <link rel="canonical"> do
   // frontend (VITE_SITE_URL). Sem barra final.
   PUBLIC_SITE_URL: z.string().optional().default("https://www.cinzeleagema.com.br"),
+
+  // Aviso por e-mail de pedido novo (ver lib/email.ts, lib/orderNotification.ts).
+  // Tudo opcional: sem ORDER_NOTIFY_EMAIL ou sem as credenciais SMTP, POST
+  // /api/orders só não envia o e-mail — nunca falha nem atrasa a resposta.
+  ORDER_NOTIFY_EMAIL: z.string().optional().default(""),
+  SMTP_HOST: z.string().optional().default(""),
+  SMTP_PORT: z.coerce.number().optional().default(587),
+  SMTP_USER: z.string().optional().default(""),
+  SMTP_PASSWORD: z.string().optional().default(""),
+  // Endereço do remetente; se vazio, usa SMTP_USER na hora de enviar.
+  SMTP_FROM: z.string().optional().default(""),
 });
 
 export const env = envSchema.parse(process.env);

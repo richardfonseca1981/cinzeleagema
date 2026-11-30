@@ -21,6 +21,10 @@ export interface WhatsAppMessageInput {
   // true quando a cotação é aproximada: origem "stale"/"fallback" ou mais de
   // 24 h (ver isRateApproximate em exchangeRateQuality.ts)
   rateApproximate?: boolean;
+  // Id do pedido gravado no backend (ver feat/registrar-pedidos), para o
+  // lojista identificar o pedido na mensagem. null/ausente quando a gravação
+  // falhou ou o backend é antigo — a linha simplesmente não aparece.
+  orderId?: string | null;
 }
 
 function destinationLine(t: TFunction, lang: string, d: MessageDestination): string {
@@ -55,7 +59,9 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
       : t("checkout.whatsappMessage.item", { quantity: item.quantity, name, price });
   });
 
-  const lines: string[] = [t("checkout.whatsappMessage.intro"), ...itemLines];
+  const lines: string[] = [t("checkout.whatsappMessage.intro")];
+  if (input.orderId) lines.push(t("checkout.whatsappMessage.orderId", { id: input.orderId }));
+  lines.push(...itemLines);
   lines.push(t("checkout.whatsappMessage.subtotal", { amount: money(totals.subtotalCents) }));
 
   if (destination) lines.push(destinationLine(t, lang, destination));

@@ -3,6 +3,7 @@ import { prisma } from "../src/lib/prisma";
 import { env } from "../src/lib/env";
 
 export async function cleanDatabase() {
+  await prisma.order.deleteMany();
   await prisma.shippingRate.deleteMany();
   await prisma.shippingZone.deleteMany();
   await prisma.productImage.deleteMany();

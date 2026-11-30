@@ -225,3 +225,40 @@ model ShippingRate {
   @@unique([zoneId, serviceName, maxWeightG])
   @@index([zoneId])
 }
+
+// Registro do pedido iniciado no checkout público (POST /api/orders, ver
+// routes/order.routes.ts e CONTEXT.md "FluxioDesk removido"/"Registro de
+// pedidos"). Sem pagamento nem confirmação própria no site — o comprador
+// ainda fecha pelo WhatsApp; esta tabela só existe para a loja ter um
+// histórico e ser avisada, mesmo que o cliente nunca chegue a enviar a
+// mensagem do WhatsApp. `items`/`shippingInsurance` são um SNAPSHOT em Json
+// (preço/nome no momento do pedido), de propósito sem relation para Product:
+// uma peça pode ser apagada depois sem quebrar nem exigir cascade aqui (ver
+// comentário em product.routes.ts, rota DELETE).
+model Order {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  customerName  String
+  customerPhone String
+
+  // [{ productId, name, quantity, unitPrice }] — mesmo formato de
+  // createOrderSchema.items, congelado no momento do pedido.
+  items Json
+
+  totalEstimate Decimal @db.Decimal(10, 2)
+
+  // { included, valueBRL } | null — mesmo formato de createOrderSchema
+  // (feat/seguro-opcional); null quando não se aplica.
+  shippingInsurance Json?
+
+  // Hoje só "whatsapp" (único canal de fechamento real do site). Coluna
+  // existe para não precisar de migration no dia em que houver outro canal.
+  channel String @default("whatsapp")
+
+  // "iniciado" = chegou no backend; sem confirmação própria do comprador
+  // ainda (não há tela/webhook que avance esse status hoje).
+  status String @default("iniciado")
+
+  @@index([createdAt])
+}

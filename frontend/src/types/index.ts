@@ -234,6 +234,10 @@ export interface CartItem {
 
 export interface CreateOrderResult {
   delivered: boolean;
+  // Id do pedido gravado no backend (ver feat/registrar-pedidos); null quando
+  // a gravação falhou (nunca bloqueia o fallback do WhatsApp). Ausente em
+  // backends antigos — por isso opcional.
+  orderId?: string | null;
 }
 
 // GET /api/shipping/status (admin, somente leitura) — nunca traz valores de
