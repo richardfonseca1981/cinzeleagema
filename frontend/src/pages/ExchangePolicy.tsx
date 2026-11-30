@@ -74,7 +74,21 @@ export function ExchangePolicy() {
               })}
             </li>
             <li>{t("exchangePolicy.defectListShippingCost")}</li>
-            <li>{t("exchangePolicy.defectListDamagedTransport")}</li>
+          </ul>
+        </section>
+
+        {/* feat/seguro-opcional — alinhado com SaleTerms.tsx seção 9 (seguro
+            do envio): dano/extravio/roubo no TRANSPORTE segue o seguro, não a
+            garantia de vício do produto da seção acima. Não fundir com ela. */}
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("exchangePolicy.transitTitle")}</h2>
+          <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("exchangePolicy.transitIntro")}</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed text-[#1A1A1A]">
+            <li>{t("exchangePolicy.transitListInsured")}</li>
+            <li>{t("exchangePolicy.transitListUninsured")}</li>
+            <li>
+              {t("exchangePolicy.transitListHowTo", { transitDamageNoticeDays: LEGAL_POLICY.transitDamageNoticeDays })}
+            </li>
           </ul>
         </section>
 

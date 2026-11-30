@@ -49,10 +49,29 @@ describe("ExchangePolicy", () => {
 
     expect(screen.getByText(/1\. Direito de arrependimento/)).toBeInTheDocument();
     expect(screen.getByText(/2\. Peça com defeito/)).toBeInTheDocument();
-    expect(screen.getByText("3. O que não caracteriza defeito")).toBeInTheDocument();
-    expect(screen.getByText("4. Troca voluntária")).toBeInTheDocument();
-    expect(screen.getByText(/5\. Peças sob encomenda/)).toBeInTheDocument();
-    expect(screen.getByText("6. Como solicitar")).toBeInTheDocument();
+    expect(screen.getByText("3. Extravio, roubo ou avaria no transporte")).toBeInTheDocument();
+    expect(screen.getByText("4. O que não caracteriza defeito")).toBeInTheDocument();
+    expect(screen.getByText("5. Troca voluntária")).toBeInTheDocument();
+    expect(screen.getByText(/6\. Peças sob encomenda/)).toBeInTheDocument();
+    expect(screen.getByText("7. Como solicitar")).toBeInTheDocument();
+  });
+
+  it("seção de extravio/roubo/avaria no transporte segue o seguro do envio, não a garantia de vício (pt-BR)", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.getByText("Com o seguro do envio contratado: acionamos a transportadora e adotamos as providências cabíveis — troca, reenvio ou reembolso, conforme o caso.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Sem o seguro do envio (quando você marcou a ciência no fechamento do pedido): vale o aviso do checkout e dos Termos de Venda, de que a transportadora não ressarce o valor da peça."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(`em até ${LEGAL_POLICY.transitDamageNoticeDays} dias corridos da entrega`))
+    ).toBeInTheDocument();
+    // Garantia de vício (seção 2) não promete mais cobrir dano de transporte.
+    expect(screen.queryByText(/chegar danificada/)).not.toBeInTheDocument();
   });
 
   it("interpola razão social, CNPJ, endereço, e-mail e WhatsApp reais (pt-BR)", async () => {
@@ -71,7 +90,7 @@ describe("ExchangePolicy", () => {
   it("interpola os prazos de legalPolicy.ts no texto (pt-BR)", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.getByText(new RegExp(`${LEGAL_POLICY.withdrawalDays} dias corridos`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${LEGAL_POLICY.withdrawalDays} dias corridos contados`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`Respondemos em até ${LEGAL_POLICY.responseBusinessDays} dias úteis`))).toBeInTheDocument();
     expect(
       screen.getByText(new RegExp(`em até ${LEGAL_POLICY.refundBusinessDays} dias úteis, pela mesma forma de pagamento`))
@@ -99,7 +118,7 @@ describe("ExchangePolicy", () => {
     expect(screen.getAllByText(new RegExp(escapeRegExp(CONTACT_EMAIL))).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText(new RegExp(escapeRegExp(WHATSAPP_NUMBER)))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(escapeRegExp(LEGAL_POLICY.serviceHours.en)))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`within ${LEGAL_POLICY.withdrawalDays} calendar days`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`within ${LEGAL_POLICY.withdrawalDays} calendar days from the date`))).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[[\]]/);
   });
 
