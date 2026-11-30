@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { CartItem } from "../../types";
 import { trackEvent } from "../../lib/analytics";
 import { describeIssue, type ShippingAction, type ShippingIssue } from "../../lib/shipping/errors";
-import { deliveryRangeText, optionLabel } from "../../lib/shipping/options";
+import { deliveryRangeText, effectivePriceBRL, optionLabel } from "../../lib/shipping/options";
 import { formatCents, toDisplayCents } from "../../lib/shipping/money";
 import { insuranceDeltaBRL } from "../../lib/shipping/summary";
 import type { ShippingController } from "../../lib/shipping/useShippingController";
@@ -95,6 +95,11 @@ export function ShippingCalculator({ controller: c, items, exchangeRate, onClose
   function renderOption(option: ShippingOption) {
     const selected = c.selection === option.id;
     const days = deliveryRangeText(t, option.deliveryDaysMin, option.deliveryDaysMax);
+    const price = effectivePriceBRL(option, c.insuranceEnabled);
+    // Opção sem seguro opcional: mesmo com o seguro geral desligado, o preço
+    // dela já inclui seguro — avisa discretamente para não parecer inconsistente
+    // com os outros cartões (que caíram de preço).
+    const alwaysIncludesInsurance = !c.insuranceEnabled && option.priceWithoutInsuranceBRL == null;
     return (
       <label
         key={option.id}
@@ -124,7 +129,12 @@ export function ShippingCalculator({ controller: c, items, exchangeRate, onClose
           </span>
           <span className="mt-0.5 block text-sm text-[#64748B]">{days ?? t("shipping.delivery.unknown")}</span>
         </span>
-        <span className="whitespace-nowrap font-semibold text-[#1A1A1A]">{money(option.priceBRL)}</span>
+        <span className="flex flex-col items-end">
+          <span className="whitespace-nowrap font-semibold text-[#1A1A1A]">{money(price)}</span>
+          {alwaysIncludesInsurance && (
+            <span className="mt-0.5 whitespace-nowrap text-xs text-[#94A3B8]">{t("shipping.insurance.alwaysIncludedHint")}</span>
+          )}
+        </span>
       </label>
     );
   }
@@ -246,7 +256,7 @@ export function ShippingCalculator({ controller: c, items, exchangeRate, onClose
             <fieldset className="mt-4">
               <legend className="sr-only">{t("shipping.optionsLabel")}</legend>
               <div role="radiogroup" aria-label={t("shipping.optionsLabel")} className="space-y-2">
-                {result.options.map(renderOption)}
+                {c.sortedOptions.map(renderOption)}
               </div>
             </fieldset>
           )}

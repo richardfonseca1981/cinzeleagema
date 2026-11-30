@@ -21,6 +21,10 @@ export interface WhatsAppMessageInput {
   // true quando a cotação é aproximada: origem "stale"/"fallback" ou mais de
   // 24 h (ver isRateApproximate em exchangeRateQuality.ts)
   rateApproximate?: boolean;
+  // Id do pedido gravado no backend (ver feat/registrar-pedidos), para o
+  // lojista identificar o pedido na mensagem. null/ausente quando a gravação
+  // falhou ou o backend é antigo — a linha simplesmente não aparece.
+  orderId?: string | null;
 }
 
 function destinationLine(t: TFunction, lang: string, d: MessageDestination): string {
@@ -55,7 +59,9 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
       : t("checkout.whatsappMessage.item", { quantity: item.quantity, name, price });
   });
 
-  const lines: string[] = [t("checkout.whatsappMessage.intro"), ...itemLines];
+  const lines: string[] = [t("checkout.whatsappMessage.intro")];
+  if (input.orderId) lines.push(t("checkout.whatsappMessage.orderId", { id: input.orderId }));
+  lines.push(...itemLines);
   lines.push(t("checkout.whatsappMessage.subtotal", { amount: money(totals.subtotalCents) }));
 
   if (destination) lines.push(destinationLine(t, lang, destination));
@@ -73,7 +79,10 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
       lines.push(
         summary.insuranceEnabled
           ? t("checkout.whatsappMessage.insuranceYes", { value: money(toDisplayCents(insuranceDeltaBRL(option) ?? 0, lang, rate)) })
-          : t("checkout.whatsappMessage.insuranceNo")
+          // "cliente ciente do risco" só quando a ciência foi de fato marcada
+          // (o checkout já bloqueia confirmar sem ela — ver insuranceBlocksProceeding
+          // em confirmFlow.ts — mas a mensagem nunca afirma isso por conta própria).
+          : t(summary.insuranceAcknowledged ? "checkout.whatsappMessage.insuranceNo" : "checkout.whatsappMessage.insuranceNoUnacknowledged")
       );
     }
     lines.push(t("checkout.whatsappMessage.totalWithShipping", { total: money(totals.totalCents) }));

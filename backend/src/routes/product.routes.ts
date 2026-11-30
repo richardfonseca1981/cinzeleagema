@@ -352,9 +352,12 @@ productRouter.patch(
 // Exclusão DEFINITIVA de uma peça (manual, uma por vez, só admin). Só peça
 // inativa e sem nenhuma ligação com pedidos/histórico. Relações do Product no
 // banco: apenas ProductImage (fotos, onDelete Cascade); traduções são colunas
-// do próprio Product (nameEn/descriptionEn). Pedidos não são gravados no banco
-// (o POST /api/orders só encaminha ao FluxioDesk); se um dia houver tabela que
-// aponte para Product sem cascade, o banco recusa (P2003) e respondemos 409.
+// do próprio Product (nameEn/descriptionEn). `Order.items` guarda um SNAPSHOT
+// em Json do pedido (nome/preço no momento da compra, ver feat/registrar-
+// pedidos), sem FK para Product — por isso uma peça apagada não quebra o
+// histórico de pedidos, e esta rota não precisa checar `Order`. Se um dia
+// houver tabela com FK de verdade para Product sem cascade, o banco recusa
+// (P2003) e respondemos 409.
 productRouter.delete(
   "/:id",
   requireAuth,

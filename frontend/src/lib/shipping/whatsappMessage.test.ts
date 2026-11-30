@@ -178,6 +178,25 @@ describe("mensagem do WhatsApp — seguro opcional (feat/seguro-opcional, só na
     expect(msg).toContain("Shipping insurance: NO (customer acknowledged the risk)\n");
   });
 
+  it("pt-BR, seguro recusado SEM ciência marcada: nunca afirma 'cliente ciente do risco' (a UI bloqueia confirmar nesse estado — ver insuranceBlocksProceeding — mas a mensagem não depende disso para dizer a verdade)", () => {
+    const msg = build(
+      "pt-BR",
+      stored({ options: [withInsurance], insuranceValueBRL: 2500, insuranceEnabled: false, insuranceAcknowledged: false })
+    );
+    expect(msg).toContain("Seguro do envio: NÃO\n");
+    expect(msg).not.toContain("ciente do risco");
+  });
+
+  it("en, seguro recusado SEM ciência marcada: nunca afirma 'customer acknowledged the risk'", () => {
+    const msg = build(
+      "en",
+      stored({ options: [withInsurance], insuranceValueBRL: 2500, insuranceEnabled: false, insuranceAcknowledged: false }),
+      5
+    );
+    expect(msg).toContain("Shipping insurance: NO\n");
+    expect(msg).not.toContain("acknowledged the risk");
+  });
+
   it("sem seguro opcional (opção sem priceWithoutInsuranceBRL, contrato antigo): nenhuma linha de seguro aparece", () => {
     const msg = build("pt-BR", stored({})); // fixture pac padrão, sem priceWithoutInsuranceBRL
     expect(msg).not.toMatch(/Seguro do envio/);
@@ -393,6 +412,35 @@ describe("linha informativa da cotação (só em inglês, só com conversão apl
     expect(en("checkout.whatsappMessage.exchangeRateApprox", { rate: "5.32" })).toBe(LINE("5.32", "approximate rate"));
     expect(pt("checkout.whatsappMessage.exchangeRate", { rate: "5.32" })).toBe("Cotação usada: US$ 1 = R$ 5.32 (cotação do dia)");
     expect(pt("checkout.whatsappMessage.exchangeRateApprox", { rate: "5.32" })).toBe("Cotação usada: US$ 1 = R$ 5.32 (cotação aproximada)");
+  });
+});
+
+describe("linha do pedido (orderId, feat/registrar-pedidos)", () => {
+  function buildWithOrderId(lang: "pt-BR" | "en", orderId: string | null | undefined) {
+    const s = stored({});
+    const summary = usable(s);
+    return normalizeSpaces(
+      buildWhatsAppMessage({
+        t: lang === "en" ? en : pt, lang, exchangeRate: null, items, summary,
+        destination: destinationFor(s, summary), customerName: "Maria", customerPhone: "+5511999990000",
+        orderId,
+      })
+    );
+  }
+
+  it("com orderId: aparece logo depois da linha de abertura", () => {
+    const msg = buildWithOrderId("pt-BR", "abc123");
+    expect(msg.split("\n").slice(0, 2)).toEqual(["Ol\u00e1! Gostaria de fazer um pedido:", "Pedido n\u00ba abc123"]);
+  });
+
+  it("em ingl\u00eas, mesmo texto traduzido", () => {
+    const msg = buildWithOrderId("en", "abc123");
+    expect(msg.split("\n").slice(0, 2)).toEqual(["Hi! I'd like to place an order:", "Order #abc123"]);
+  });
+
+  it("sem orderId (null ou ausente): a linha n\u00e3o aparece", () => {
+    expect(buildWithOrderId("pt-BR", null)).not.toMatch(/Pedido n\u00ba/);
+    expect(buildWithOrderId("pt-BR", undefined)).not.toMatch(/Pedido n\u00ba/);
   });
 });
 

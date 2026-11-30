@@ -195,6 +195,7 @@ export function Checkout() {
     const insuranceAnalyticsValue = shippingInsurance ? (shippingInsurance.included ? "included" : "declined") : "not_applicable";
 
     let delivered = false;
+    let orderId: string | null = null;
     try {
       const result = await api.createOrder({
         customerName,
@@ -204,6 +205,7 @@ export function Checkout() {
         shippingInsurance,
       });
       delivered = result.delivered;
+      orderId = result.orderId ?? null;
     } catch {
       delivered = false;
     }
@@ -224,6 +226,7 @@ export function Checkout() {
           customerName,
           customerPhone: normalizedPhone,
           rateApproximate: isRateApproximate(exchangeRateInfo, Date.now()),
+          orderId,
         });
         // NUNCA whatsapp_click aqui — esse evento é só para o botão flutuante
         // e "consultar preço" (ver CONTEXT.md "SEO — Rodada 3: conversões").

@@ -1,9 +1,21 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import "./setup";
+
+// Mocka só o envio de e-mail (sem servidor SMTP de verdade nos testes) — a
+// gravação no banco e a validação do payload rodam de verdade.
+vi.mock("../src/lib/email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/email")>();
+  return { ...actual, sendEmail: vi.fn() };
+});
+
 import { createApp } from "../src/app";
 import { env } from "../src/lib/env";
+import { prisma } from "../src/lib/prisma";
+import { sendEmail } from "../src/lib/email";
+import { cleanDatabase } from "./helpers";
 
+const mockedSendEmail = vi.mocked(sendEmail);
 const app = createApp();
 
 const validPayload = {
@@ -13,56 +25,94 @@ const validPayload = {
   totalEstimate: 620,
 };
 
+beforeEach(async () => {
+  await cleanDatabase();
+  mockedSendEmail.mockReset().mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Order routes", () => {
-  it("returns delivered=false without requiring auth when FluxioDesk isn't configured", async () => {
+  it("grava o pedido no banco e responde delivered=false com o orderId", async () => {
     const res = await request(app).post("/api/orders").send(validPayload);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ delivered: false });
+    expect(res.body.delivered).toBe(false);
+    expect(typeof res.body.orderId).toBe("string");
+
+    const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+    expect(saved).not.toBeNull();
+    expect(saved?.customerName).toBe(validPayload.customerName);
+    expect(saved?.customerPhone).toBe(validPayload.customerPhone);
+    expect(saved?.items).toEqual(validPayload.items);
+    expect(Number(saved?.totalEstimate)).toBe(validPayload.totalEstimate);
+    expect(saved?.channel).toBe("whatsapp");
+    expect(saved?.status).toBe("iniciado");
+    expect(saved?.shippingInsurance).toBeNull();
   });
 
-  it("rejects an invalid payload", async () => {
+  it("rejects an invalid payload (não grava nada)", async () => {
     const res = await request(app)
       .post("/api/orders")
       .send({ customerName: "", customerPhone: "", items: [], totalEstimate: -1 });
 
     expect(res.status).toBe(400);
+    expect(await prisma.order.count()).toBe(0);
+  });
+
+  it("falha ao gravar no banco: ainda responde delivered=false, sem orderId (nunca bloqueia o cliente)", async () => {
+    // Troca manual (sem vi.spyOn): o delegate do Prisma Client não sobrevive
+    // bem a mockRestore/restoreAllMocks (quebra "create" nos testes seguintes
+    // com "is not a function") — reatribuição direta + restauração no finally
+    // evita o problema.
+    const originalCreate = prisma.order.create;
+    prisma.order.create = vi.fn().mockRejectedValueOnce(new Error("conexão caiu")) as typeof prisma.order.create;
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const res = await request(app).post("/api/orders").send(validPayload);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ delivered: false, orderId: null });
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      // Nenhum argumento do log pode conter nome/telefone do cliente (LGPD).
+      for (const call of consoleErrorSpy.mock.calls) {
+        expect(JSON.stringify(call)).not.toContain(validPayload.customerName);
+        expect(JSON.stringify(call)).not.toContain(validPayload.customerPhone);
+      }
+    } finally {
+      prisma.order.create = originalCreate;
+    }
   });
 
   describe("shippingInsurance (feat/seguro-opcional)", () => {
-    const original = { FLUXIODESK_API_URL: env.FLUXIODESK_API_URL, FLUXIODESK_API_KEY: env.FLUXIODESK_API_KEY };
-
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      Object.assign(env, original);
-    });
-
     it("aceita o payload sem shippingInsurance (campo opcional, contrato antigo preservado)", async () => {
       const res = await request(app).post("/api/orders").send(validPayload);
       expect(res.status).toBe(200);
     });
 
-    it("aceita shippingInsurance null (seguro não opcional nesta cotação/frete internacional)", async () => {
+    it("aceita e grava shippingInsurance null (seguro não opcional nesta cotação/frete internacional)", async () => {
       const res = await request(app)
         .post("/api/orders")
         .send({ ...validPayload, shippingInsurance: null });
+
       expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(saved?.shippingInsurance).toBeNull();
     });
 
-    it("repassa a escolha do seguro ao FluxioDesk quando configurado", async () => {
-      env.FLUXIODESK_API_URL = "https://fluxiodesk.example.com/webhook";
-      env.FLUXIODESK_API_KEY = "test-key";
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 } as Response);
-      vi.stubGlobal("fetch", fetchMock);
-
+    it("aceita e grava shippingInsurance preenchido", async () => {
       const res = await request(app)
         .post("/api/orders")
         .send({ ...validPayload, shippingInsurance: { included: false, valueBRL: 2500 } });
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ delivered: true });
-      const [, init] = fetchMock.mock.calls[0];
-      expect(JSON.parse(init.body).shippingInsurance).toEqual({ included: false, valueBRL: 2500 });
+      expect(res.body).toEqual({ delivered: false, orderId: res.body.orderId });
+
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(saved?.shippingInsurance).toEqual({ included: false, valueBRL: 2500 });
     });
 
     it("rejeita shippingInsurance malformado", async () => {
@@ -70,6 +120,50 @@ describe("Order routes", () => {
         .post("/api/orders")
         .send({ ...validPayload, shippingInsurance: { included: "sim", valueBRL: 2500 } });
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe("aviso por e-mail ao lojista (ORDER_NOTIFY_EMAIL + SMTP)", () => {
+    const original = {
+      ORDER_NOTIFY_EMAIL: env.ORDER_NOTIFY_EMAIL,
+      SMTP_HOST: env.SMTP_HOST,
+      SMTP_USER: env.SMTP_USER,
+      SMTP_PASSWORD: env.SMTP_PASSWORD,
+    };
+
+    afterEach(() => {
+      Object.assign(env, original);
+    });
+
+    it("não envia e-mail quando ORDER_NOTIFY_EMAIL/SMTP não estão configurados", async () => {
+      env.ORDER_NOTIFY_EMAIL = "";
+      env.SMTP_HOST = "";
+      env.SMTP_USER = "";
+      env.SMTP_PASSWORD = "";
+
+      await request(app).post("/api/orders").send(validPayload);
+      // Dá chance do fire-and-forget (notifyNewOrderInBackground) rodar antes de checar.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockedSendEmail).not.toHaveBeenCalled();
+    });
+
+    it("envia e-mail ao lojista quando ORDER_NOTIFY_EMAIL e as credenciais SMTP estão configurados", async () => {
+      env.ORDER_NOTIFY_EMAIL = "lojista@example.com";
+      env.SMTP_HOST = "smtp.example.com";
+      env.SMTP_USER = "usuario";
+      env.SMTP_PASSWORD = "senha";
+
+      const res = await request(app).post("/api/orders").send(validPayload);
+
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+      expect(mockedSendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "lojista@example.com",
+          subject: expect.stringContaining(res.body.orderId),
+          text: expect.stringContaining(res.body.orderId),
+        })
+      );
     });
   });
 });
