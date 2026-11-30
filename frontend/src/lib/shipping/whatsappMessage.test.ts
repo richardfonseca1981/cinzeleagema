@@ -415,6 +415,35 @@ describe("linha informativa da cotação (só em inglês, só com conversão apl
   });
 });
 
+describe("linha do pedido (orderId, feat/registrar-pedidos)", () => {
+  function buildWithOrderId(lang: "pt-BR" | "en", orderId: string | null | undefined) {
+    const s = stored({});
+    const summary = usable(s);
+    return normalizeSpaces(
+      buildWhatsAppMessage({
+        t: lang === "en" ? en : pt, lang, exchangeRate: null, items, summary,
+        destination: destinationFor(s, summary), customerName: "Maria", customerPhone: "+5511999990000",
+        orderId,
+      })
+    );
+  }
+
+  it("com orderId: aparece logo depois da linha de abertura", () => {
+    const msg = buildWithOrderId("pt-BR", "abc123");
+    expect(msg.split("\n").slice(0, 2)).toEqual(["Ol\u00e1! Gostaria de fazer um pedido:", "Pedido n\u00ba abc123"]);
+  });
+
+  it("em ingl\u00eas, mesmo texto traduzido", () => {
+    const msg = buildWithOrderId("en", "abc123");
+    expect(msg.split("\n").slice(0, 2)).toEqual(["Hi! I'd like to place an order:", "Order #abc123"]);
+  });
+
+  it("sem orderId (null ou ausente): a linha n\u00e3o aparece", () => {
+    expect(buildWithOrderId("pt-BR", null)).not.toMatch(/Pedido n\u00ba/);
+    expect(buildWithOrderId("pt-BR", undefined)).not.toMatch(/Pedido n\u00ba/);
+  });
+});
+
 function normalizeSpaces(s: string): string {
   return s.replace(/[\u00a0\u202f]/g, " ");
 }
