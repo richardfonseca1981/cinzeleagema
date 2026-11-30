@@ -47,6 +47,23 @@ const envSchema = z.object({
   // Peso da embalagem vazia (gramas), somado uma vez ao peso das peças.
   SHIPPING_PACKAGING_WEIGHT_G: z.coerce.number().positive().optional().default(300),
 
+  // Caixas extras (feat/frete-caixa-por-peca, ver lib/shipping/shipment.ts) —
+  // só usadas quando a peça (pedido de 1 item) tem as 3 medidas reais E não
+  // cabe na caixa padrão pela regra do cubo de sempre. Nunca mudam o
+  // resultado de quem já cota hoje. G2 então G3, nessa ordem (a menor que
+  // servir).
+  SHIPPING_BOX_G2_LENGTH_CM: z.coerce.number().positive().optional().default(50),
+  SHIPPING_BOX_G2_WIDTH_CM: z.coerce.number().positive().optional().default(30),
+  SHIPPING_BOX_G2_HEIGHT_CM: z.coerce.number().positive().optional().default(25),
+  SHIPPING_BOX_G2_PACKAGING_WEIGHT_G: z.coerce.number().positive().optional().default(500),
+  SHIPPING_BOX_G3_LENGTH_CM: z.coerce.number().positive().optional().default(65),
+  SHIPPING_BOX_G3_WIDTH_CM: z.coerce.number().positive().optional().default(45),
+  SHIPPING_BOX_G3_HEIGHT_CM: z.coerce.number().positive().optional().default(25),
+  SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: z.coerce.number().positive().optional().default(500),
+  // Folga por lado (cm) somada 2x a cada medida real da peça (frente + fundo
+  // do espaço dentro da caixa) antes de comparar com as caixas G2/G3.
+  SHIPPING_BOX_EXTRA_MARGIN_CM: z.coerce.number().nonnegative().optional().default(5),
+
   // Base das URLs absolutas do sitemap público (ver routes/sitemap.routes.ts)
   // — sempre o host com "www", mesmo domínio do <link rel="canonical"> do
   // frontend (VITE_SITE_URL). Sem barra final.

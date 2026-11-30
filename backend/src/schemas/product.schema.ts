@@ -27,6 +27,13 @@ export const createProductSchema = z.object({
   packageLengthCm: z.coerce.number().positive().optional().nullable(),
   packageWidthCm: z.coerce.number().positive().optional().nullable(),
   packageHeightCm: z.coerce.number().positive().optional().nullable(),
+  // Medidas reais da peça (feat/frete-caixa-por-peca) — opcionais, nunca
+  // substituem sizeCm/weightGrams. Só mudam o resultado do frete quando a
+  // peça (pedido de 1 item) não cabe na caixa padrão pela regra do cubo de
+  // sempre (ver lib/shipping/shipment.ts).
+  realLengthCm: z.coerce.number().positive().optional().nullable(),
+  realWidthCm: z.coerce.number().positive().optional().nullable(),
+  realHeightCm: z.coerce.number().positive().optional().nullable(),
 });
 
 export const updateProductSchema = createProductSchema.partial();

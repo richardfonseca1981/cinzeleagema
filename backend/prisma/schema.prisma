@@ -130,6 +130,17 @@ model Product {
   packageWidthCm  Decimal? @db.Decimal(10, 2)
   packageHeightCm Decimal? @db.Decimal(10, 2)
 
+  // Medidas reais da peça (comprimento/largura/altura), OPCIONAIS — nunca
+  // substituem sizeCm/weightGrams, que continuam a fonte de verdade para o
+  // cubo de hoje (feat/frete-caixa-por-peca, ver CONTEXT.md). Quando as 3
+  // estão preenchidas, um pedido de 1 peça só usa essas medidas se a regra
+  // do cubo com sizeCm não coube na caixa padrão (ver lib/shipping/shipment.ts)
+  // — nunca mudam o resultado de quem já cota hoje. Sem relação com os 3
+  // campos `package*Cm` acima (propósito diferente, não reaproveitados).
+  realLengthCm Decimal? @db.Decimal(10, 2)
+  realWidthCm  Decimal? @db.Decimal(10, 2)
+  realHeightCm Decimal? @db.Decimal(10, 2)
+
   images ProductImage[]
 
   // Posição definida pelo admin (menor = aparece primeiro no site e no
