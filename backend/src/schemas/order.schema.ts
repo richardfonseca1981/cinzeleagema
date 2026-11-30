@@ -16,9 +16,9 @@ export const createOrderSchema = z.object({
   totalEstimate: z.number().nonnegative(),
   // Escolha do seguro do envio (feat/seguro-opcional) — null quando não se
   // aplica (frete internacional, "a combinar" ou seguro não opcional para a
-  // opção escolhida). Único registro persistido do pedido além da mensagem
-  // de WhatsApp: quando o FluxioDesk está configurado, esta é a forma de a
-  // escolha chegar até ele (ver order.routes.ts, que repassa "data" inteiro).
+  // opção escolhida). Aceito e validado em POST /api/orders mesmo sem efeito
+  // próprio hoje (a rota não persiste nem encaminha o pedido — ver CONTEXT.md
+  // "FluxioDesk removido"), para manter o contrato estável com o frontend.
   shippingInsurance: z
     .object({ included: z.boolean(), valueBRL: z.number().nonnegative().nullable() })
     .nullable()

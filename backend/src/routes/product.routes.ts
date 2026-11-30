@@ -353,8 +353,9 @@ productRouter.patch(
 // inativa e sem nenhuma ligação com pedidos/histórico. Relações do Product no
 // banco: apenas ProductImage (fotos, onDelete Cascade); traduções são colunas
 // do próprio Product (nameEn/descriptionEn). Pedidos não são gravados no banco
-// (o POST /api/orders só encaminha ao FluxioDesk); se um dia houver tabela que
-// aponte para Product sem cascade, o banco recusa (P2003) e respondemos 409.
+// (POST /api/orders não persiste nem encaminha — ver CONTEXT.md "FluxioDesk
+// removido"); se um dia houver tabela que aponte para Product sem cascade, o
+// banco recusa (P2003) e respondemos 409.
 productRouter.delete(
   "/:id",
   requireAuth,
