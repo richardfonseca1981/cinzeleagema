@@ -16,6 +16,11 @@ export const LEGAL_POLICY = {
   },
   withdrawalDays: 7,
   defectNoticeDays: 90,
+  // Prazo específico para avisar extravio/roubo/avaria no TRANSPORTE (seguro
+  // do envio, ver "Extravio, roubo ou avaria no transporte") — mais curto que
+  // defectNoticeDays porque dano de transporte é visível de imediato, ao
+  // contrário de um vício oculto de fabricação (art. 26/27 do CDC).
+  transitDamageNoticeDays: 7,
   voluntaryExchangeDays: 30,
   responseBusinessDays: 3,
   defectAnalysisBusinessDays: 3,
