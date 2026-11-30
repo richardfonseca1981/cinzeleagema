@@ -16,11 +16,12 @@ export const createOrderSchema = z.object({
   totalEstimate: z.number().nonnegative(),
   // Escolha do seguro do envio (feat/seguro-opcional) — null quando não se
   // aplica (frete internacional, "a combinar" ou seguro não opcional para a
-  // opção escolhida). Aceito e validado em POST /api/orders mesmo sem efeito
-  // próprio hoje (a rota não persiste nem encaminha o pedido — ver CONTEXT.md
-  // "FluxioDesk removido"), para manter o contrato estável com o frontend.
+  // opção escolhida). Gravado tal e qual em Order.shippingInsurance (ver
+  // lib/orderNotification.ts e feat/registrar-pedidos).
   shippingInsurance: z
     .object({ included: z.boolean(), valueBRL: z.number().nonnegative().nullable() })
     .nullable()
     .optional(),
 });
+
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
