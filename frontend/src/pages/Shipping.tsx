@@ -94,6 +94,24 @@ export function Shipping() {
             </ul>
           </section>
 
+          {status.domestic.extraBoxes.length > 0 ? (
+            <section className="rounded-lg border border-[#E2E8F0] bg-white p-6">
+              <h2 className="mb-1 text-sm font-semibold text-[#1A1A1A]">Caixas extras (peça única com medidas reais)</h2>
+              <p className="mb-4 text-xs text-[#64748B]">
+                Só usadas quando o pedido é uma única peça com comprimento/largura/altura reais cadastrados e ela não cabe
+                na caixa padrão acima. Folga de {status.domestic.extraBoxMarginCm} cm por lado.
+              </p>
+              <ul className="space-y-2 text-sm text-[#1A1A1A]">
+                {status.domestic.extraBoxes.map((tier, index) => (
+                  <li key={index}>
+                    {tier.box.lengthCm} x {tier.box.widthCm} x {tier.box.heightCm} cm, embalagem de{" "}
+                    {tier.packagingWeightG} g
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <InternationalShipping />
         </div>
       )}
