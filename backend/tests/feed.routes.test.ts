@@ -113,6 +113,43 @@ describe("GET /api/feeds/google.xml", () => {
     expect(res.text).not.toContain(unnamed.id);
   });
 
+  // feat/feed-shipping-label: rota real (com banco), confirma que o label
+  // sai certo por peça — reaproveita a MESMA função de escolha de caixa do
+  // backend (ver lib/feed/googleFeed.ts resolveShippingLabel), valores
+  // padrão de lib/env.ts (G2 50x30x25, folga 5cm).
+  it("peça com 3 medidas reais que só cabe em G2 sai com <g:shipping_label>caixa_g2</g:shipping_label>", async () => {
+    const g2 = await createProductWithImage({
+      name: "Capela G2",
+      slug: "capela-g2",
+      price: 3000,
+      weightGrams: 8500,
+      sizeCm: 40,
+      realLengthCm: 40,
+      realWidthCm: 20,
+      realHeightCm: 14,
+      categoryId,
+    });
+
+    const res = await request(app).get("/api/feeds/google.xml");
+    const itemBlock = res.text.slice(res.text.indexOf(`<g:id>${g2.id}</g:id>`));
+    expect(itemBlock.slice(0, itemBlock.indexOf("</item>"))).toContain("<g:shipping_label>caixa_g2</g:shipping_label>");
+  });
+
+  it("peça de caixa M sai com <g:shipping_label>caixa_m</g:shipping_label> — toda peça tem exatamente 1 label", async () => {
+    const m = await createProductWithImage({
+      name: "Pedrinha M",
+      slug: "pedrinha-m",
+      price: 100,
+      weightGrams: 80,
+      sizeCm: 3,
+      categoryId,
+    });
+
+    const res = await request(app).get("/api/feeds/google.xml");
+    const itemBlock = res.text.slice(res.text.indexOf(`<g:id>${m.id}</g:id>`));
+    expect(itemBlock.slice(0, itemBlock.indexOf("</item>"))).toContain("<g:shipping_label>caixa_m</g:shipping_label>");
+  });
+
   it("peça desativada depois de já ter entrado some do feed na próxima chamada (cache não impede isso na própria API)", async () => {
     const product = await createProductWithImage({
       name: "Ametista Rolada",
