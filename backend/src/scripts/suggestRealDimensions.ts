@@ -1,6 +1,31 @@
 import fs from "fs";
 import path from "path";
 import { buildCsv } from "../lib/csv";
+import {
+  computeShipment,
+  getExtraShipmentBoxes,
+  getShipmentConfig,
+  DEFAULT_BOX_LENGTH_CM,
+  DEFAULT_BOX_WIDTH_CM,
+  DEFAULT_BOX_HEIGHT_CM,
+  DEFAULT_PACKAGING_WEIGHT_G,
+  DEFAULT_BOX_G2_LENGTH_CM,
+  DEFAULT_BOX_G2_WIDTH_CM,
+  DEFAULT_BOX_G2_HEIGHT_CM,
+  DEFAULT_BOX_G2_PACKAGING_WEIGHT_G,
+  DEFAULT_BOX_G3_LENGTH_CM,
+  DEFAULT_BOX_G3_WIDTH_CM,
+  DEFAULT_BOX_G3_HEIGHT_CM,
+  DEFAULT_BOX_G3_PACKAGING_WEIGHT_G,
+  DEFAULT_BOX_G4_LENGTH_CM,
+  DEFAULT_BOX_G4_WIDTH_CM,
+  DEFAULT_BOX_G4_HEIGHT_CM,
+  DEFAULT_BOX_G4_PACKAGING_WEIGHT_G,
+  DEFAULT_BOX_EXTRA_MARGIN_CM,
+  type ShipmentConfig,
+  type ShipmentItem,
+} from "../lib/shipping/shipment";
+import type { ShippingBox } from "../lib/shipping/types";
 
 // Script de REVISÃO (feat/frete-caixa-por-peca) — sugere as 3 medidas reais
 // (comprimento/largura/altura) de cada peça a partir do padrão "(LxWxH cm)"
@@ -36,6 +61,8 @@ interface PublicProduct {
   sku: string | null;
   name: string | null;
   sizeCm: string;
+  weightGrams: string;
+  price: string | null;
   active: boolean;
   realLengthCm: string | null;
   realWidthCm: string | null;
@@ -70,6 +97,106 @@ export function isDivergent(dims: ExtractedDims, sizeCm: number): boolean {
   return Math.abs(maxDim - sizeCm) > DIVERGENCE_TOLERANCE_CM;
 }
 
+// "caixa_prevista" (feat/frete-caixa-por-peca, rodada de verificação) — monta
+// o MESMO ShipmentConfig que o backend usa (getShipmentConfig/
+// getExtraShipmentBoxes de lib/shipping/shipment.ts) a partir de process.env
+// diretamente, sem passar por lib/env.ts: esse módulo exige DATABASE_URL
+// (zod, sem default) e quebraria a garantia do modo padrão deste script
+// (só leitura, catálogo público, sem precisar de banco). Os valores padrão
+// usados aqui são os mesmos DEFAULT_BOX_* exportados por shipment.ts.
+function numberFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function shipmentConfigFromProcessEnv(): ShipmentConfig {
+  const { box, packagingWeightG } = getShipmentConfig({
+    SHIPPING_BOX_LENGTH_CM: numberFromEnv("SHIPPING_BOX_LENGTH_CM", DEFAULT_BOX_LENGTH_CM),
+    SHIPPING_BOX_WIDTH_CM: numberFromEnv("SHIPPING_BOX_WIDTH_CM", DEFAULT_BOX_WIDTH_CM),
+    SHIPPING_BOX_HEIGHT_CM: numberFromEnv("SHIPPING_BOX_HEIGHT_CM", DEFAULT_BOX_HEIGHT_CM),
+    SHIPPING_PACKAGING_WEIGHT_G: numberFromEnv("SHIPPING_PACKAGING_WEIGHT_G", DEFAULT_PACKAGING_WEIGHT_G),
+  });
+  const extraBoxes = getExtraShipmentBoxes({
+    SHIPPING_BOX_G2_LENGTH_CM: numberFromEnv("SHIPPING_BOX_G2_LENGTH_CM", DEFAULT_BOX_G2_LENGTH_CM),
+    SHIPPING_BOX_G2_WIDTH_CM: numberFromEnv("SHIPPING_BOX_G2_WIDTH_CM", DEFAULT_BOX_G2_WIDTH_CM),
+    SHIPPING_BOX_G2_HEIGHT_CM: numberFromEnv("SHIPPING_BOX_G2_HEIGHT_CM", DEFAULT_BOX_G2_HEIGHT_CM),
+    SHIPPING_BOX_G2_PACKAGING_WEIGHT_G: numberFromEnv(
+      "SHIPPING_BOX_G2_PACKAGING_WEIGHT_G",
+      DEFAULT_BOX_G2_PACKAGING_WEIGHT_G
+    ),
+    SHIPPING_BOX_G3_LENGTH_CM: numberFromEnv("SHIPPING_BOX_G3_LENGTH_CM", DEFAULT_BOX_G3_LENGTH_CM),
+    SHIPPING_BOX_G3_WIDTH_CM: numberFromEnv("SHIPPING_BOX_G3_WIDTH_CM", DEFAULT_BOX_G3_WIDTH_CM),
+    SHIPPING_BOX_G3_HEIGHT_CM: numberFromEnv("SHIPPING_BOX_G3_HEIGHT_CM", DEFAULT_BOX_G3_HEIGHT_CM),
+    SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: numberFromEnv(
+      "SHIPPING_BOX_G3_PACKAGING_WEIGHT_G",
+      DEFAULT_BOX_G3_PACKAGING_WEIGHT_G
+    ),
+    SHIPPING_BOX_G4_LENGTH_CM: numberFromEnv("SHIPPING_BOX_G4_LENGTH_CM", DEFAULT_BOX_G4_LENGTH_CM),
+    SHIPPING_BOX_G4_WIDTH_CM: numberFromEnv("SHIPPING_BOX_G4_WIDTH_CM", DEFAULT_BOX_G4_WIDTH_CM),
+    SHIPPING_BOX_G4_HEIGHT_CM: numberFromEnv("SHIPPING_BOX_G4_HEIGHT_CM", DEFAULT_BOX_G4_HEIGHT_CM),
+    SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: numberFromEnv(
+      "SHIPPING_BOX_G4_PACKAGING_WEIGHT_G",
+      DEFAULT_BOX_G4_PACKAGING_WEIGHT_G
+    ),
+  });
+  return {
+    box,
+    packagingWeightG,
+    extraBoxes,
+    extraBoxMarginCm: numberFromEnv("SHIPPING_BOX_EXTRA_MARGIN_CM", DEFAULT_BOX_EXTRA_MARGIN_CM),
+  };
+}
+
+function sameBox(a: ShippingBox, b: ShippingBox): boolean {
+  return a.lengthCm === b.lengthCm && a.widthCm === b.widthCm && a.heightCm === b.heightCm;
+}
+
+// Rótulo de cada posição de config.extraBoxes, na mesma ordem em que
+// getExtraShipmentBoxes() as monta (G2, G3, G4) — só para exibição no CSV;
+// a escolha em si é inteiramente feita por computeShipment.
+const EXTRA_BOX_LABELS = ["G2", "G3", "G4"] as const;
+
+export interface BoxPrediction {
+  label: "M" | (typeof EXTRA_BOX_LABELS)[number] | "nenhuma";
+  chargedWeightG: number | null;
+}
+
+// Chama a MESMA função de escolha de caixa do backend (computeShipment),
+// como um pedido de 1 peça, quantidade 1, com as 3 medidas EXTRAÍDAS do nome
+// (não as gravadas no banco) — reproduz exatamente o que a cotação real faria
+// se essas medidas estivessem cadastradas como realLengthCm/WidthCm/HeightCm.
+export function predictBox(
+  product: { weightGrams: number; sizeCm: number; unitPriceBRL: number },
+  dims: ExtractedDims,
+  config: ShipmentConfig
+): BoxPrediction {
+  const item: ShipmentItem = {
+    weightGrams: product.weightGrams,
+    sizeCm: product.sizeCm,
+    quantity: 1,
+    unitPriceBRL: product.unitPriceBRL,
+    realLengthCm: dims.lengthCm,
+    realWidthCm: dims.widthCm,
+    realHeightCm: dims.heightCm,
+  };
+  const result = computeShipment([item], config);
+  if (!result.ok) return { label: "nenhuma", chargedWeightG: null };
+
+  const { box: chosenBox } = result.shipment;
+  const extraBoxes = config.extraBoxes ?? [];
+  let label: BoxPrediction["label"] = "nenhuma";
+  if (sameBox(chosenBox, config.box)) {
+    label = "M";
+  } else {
+    const tierIndex = extraBoxes.findIndex((tier) => sameBox(chosenBox, tier.box));
+    if (tierIndex >= 0 && EXTRA_BOX_LABELS[tierIndex]) label = EXTRA_BOX_LABELS[tierIndex];
+  }
+
+  return { label, chargedWeightG: result.shipment.weightGrams };
+}
+
 async function fetchAllProducts(baseUrl: string): Promise<PublicProduct[]> {
   const pageSize = 100;
   let page = 1;
@@ -99,6 +226,7 @@ function parseArgs(argv: string[]) {
 
 async function generateCsv(baseUrl: string, output: string): Promise<void> {
   const products = await fetchAllProducts(baseUrl);
+  const shipmentConfig = shipmentConfigFromProcessEnv();
 
   const rows: string[][] = [];
   for (const p of products) {
@@ -107,6 +235,11 @@ async function generateCsv(baseUrl: string, output: string): Promise<void> {
 
     const sizeCm = Number(p.sizeCm);
     const divergent = isDivergent(dims, sizeCm);
+    const prediction = predictBox(
+      { weightGrams: Number(p.weightGrams), sizeCm, unitPriceBRL: Number(p.price ?? 0) },
+      dims,
+      shipmentConfig
+    );
     rows.push([
       p.sku ?? "",
       p.name ?? "",
@@ -119,6 +252,8 @@ async function generateCsv(baseUrl: string, output: string): Promise<void> {
       p.realLengthCm ?? "",
       p.realWidthCm ?? "",
       p.realHeightCm ?? "",
+      prediction.label,
+      prediction.chargedWeightG !== null ? prediction.chargedWeightG.toString() : "",
     ]);
   }
 
@@ -134,6 +269,8 @@ async function generateCsv(baseUrl: string, output: string): Promise<void> {
     "realLengthCmAtual",
     "realWidthCmAtual",
     "realHeightCmAtual",
+    "caixa_prevista",
+    "pesoCobradoPrevistoG",
   ];
 
   const outputPath = path.resolve(__dirname, "../..", output);
@@ -141,8 +278,14 @@ async function generateCsv(baseUrl: string, output: string): Promise<void> {
   fs.writeFileSync(outputPath, BOM + buildCsv([header, ...rows]), "utf8");
 
   const divergentCount = rows.filter((r) => r[6] === "sim").length;
+  const boxCounts = rows.reduce<Record<string, number>>((acc, r) => {
+    const label = r[11];
+    acc[label] = (acc[label] ?? 0) + 1;
+    return acc;
+  }, {});
   console.log(`${products.length} peça(s) no catálogo (${baseUrl}).`);
   console.log(`${rows.length} com as 3 medidas no nome (${divergentCount} divergente(s) de sizeCm — ficam para revisão manual).`);
+  console.log(`caixa_prevista: ${JSON.stringify(boxCounts)}`);
   console.log(`CSV de revisão salvo em: ${outputPath}`);
 }
 
@@ -213,7 +356,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+// Guarda de execução: só dispara ao rodar o script diretamente (`npm run
+// medidas:sugerir`) — importar predictBox/extractDimsFromName/isDivergent em
+// teste (ou em outro módulo) nunca deve tentar uma chamada de rede sozinho.
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

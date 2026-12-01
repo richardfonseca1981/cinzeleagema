@@ -10,8 +10,9 @@ import {
 const config: ShipmentConfig = { box: { lengthCm: 40, widthCm: 30, heightCm: 25 }, packagingWeightG: 300 };
 const item = (overrides = {}) => ({ weightGrams: 80, sizeCm: 3, quantity: 1, unitPriceBRL: 100, ...overrides });
 
-// G2 50x30x25/500g, G3 65x45x25/500g, folga 5cm por lado — mesmos valores
-// padrão de lib/env.ts (feat/frete-caixa-por-peca).
+// G2 50x30x25/500g, G3 65x45x25/500g, G4 70x40x30/500g, folga 5cm por lado —
+// mesmos valores padrão de lib/env.ts (feat/frete-caixa-por-peca,
+// feat/frete-caixa-g4).
 const extraBoxes = getExtraShipmentBoxes({
   SHIPPING_BOX_G2_LENGTH_CM: 50,
   SHIPPING_BOX_G2_WIDTH_CM: 30,
@@ -21,6 +22,10 @@ const extraBoxes = getExtraShipmentBoxes({
   SHIPPING_BOX_G3_WIDTH_CM: 45,
   SHIPPING_BOX_G3_HEIGHT_CM: 25,
   SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: 500,
+  SHIPPING_BOX_G4_LENGTH_CM: 70,
+  SHIPPING_BOX_G4_WIDTH_CM: 40,
+  SHIPPING_BOX_G4_HEIGHT_CM: 30,
+  SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: 500,
 });
 const configWithExtraBoxes: ShipmentConfig = { ...config, extraBoxes, extraBoxMarginCm: 5 };
 
@@ -38,8 +43,10 @@ const capela40x20x14 = (overrides = {}) => ({
 });
 
 // C47 real — 41x50x10. Com +10cm por lado (5cm de folga x2): 60x51x20,
-// ordenado [60,51,20]. Não cabe em G2 (50x30x25) nem em G3 (65x45x25,
-// ordenado [65,45,25]: 51 > 45) — fica sem caixa (over_limits).
+// ordenado [60,51,20]. Não cabe em G2 (50x30x25), G3 (65x45x25, ordenado
+// [65,45,25]: 51 > 45) nem G4 (70x40x30, ordenado [70,40,30]: 51 > 40) —
+// fica sem caixa (over_limits) mesmo depois de G4 (feat/frete-caixa-g4): o
+// lado de 51cm sempre excede a segunda maior dimensão das 3 caixas extras.
 const capelaC47 = (overrides = {}) => ({
   weightGrams: 12400,
   sizeCm: 41,
@@ -98,9 +105,10 @@ describe("computeShipment", () => {
   });
 });
 
-// feat/frete-caixa-por-peca: caixas extras (G2/G3) só entram quando o
-// pedido é 1 peça com as 3 medidas reais que não cabe em M pelo cubo.
-describe("computeShipment — caixas extras (G2/G3, medidas reais)", () => {
+// feat/frete-caixa-por-peca / feat/frete-caixa-g4: caixas extras (G2/G3/G4)
+// só entram quando o pedido é 1 peça com as 3 medidas reais que não cabe em
+// M pelo cubo.
+describe("computeShipment — caixas extras (G2/G3/G4, medidas reais)", () => {
   it("NÃO REGRESSÃO: as peças que já cotam hoje continuam com o MESMO resultado, com ou sem extraBoxes na config", () => {
     // Peça pequena de sempre (cabe em M pelo cubo) — com extraBoxes
     // disponíveis, nem chega a olhar pra elas.
@@ -165,7 +173,63 @@ describe("computeShipment — caixas extras (G2/G3, medidas reais)", () => {
     });
   });
 
-  it("peça única com 3 medidas reais que não cabe em NENHUMA caixa (C47, 41x50x10) fica over_limits", () => {
+  // feat/frete-caixa-g4: G4 (70x40x30, testada DEPOIS de G3) resolve peças
+  // que antes ficavam "a combinar" só por estourarem a altura (25cm) ou o
+  // comprimento (65cm) de G3 com a folga de 5cm.
+  it("peça única com 3 medidas reais que só cabe em G4 (52x24x16, C18 real — +10cm por lado = [62,34,26]; G3 ordenado [65,45,25] falha na altura 26>25, G4 ordenado [70,40,30] cabe)", () => {
+    const c18 = {
+      weightGrams: 18100,
+      sizeCm: 52,
+      quantity: 1,
+      unitPriceBRL: 4525,
+      realLengthCm: 52,
+      realWidthCm: 24,
+      realHeightCm: 16,
+    };
+    expect(computeShipment([c18], configWithExtraBoxes)).toEqual({
+      ok: true,
+      shipment: { box: { lengthCm: 70, widthCm: 40, heightCm: 30 }, weightGrams: 18100 + 500, insuranceValueBRL: 4525 },
+    });
+  });
+
+  it("peça única com 3 medidas reais que só cabe em G4 (59x15x20, C46 real — +10cm por lado = [69,30,25]; G3 ordenado [65,45,25] falha no comprimento 69>65, G4 ordenado [70,40,30] cabe)", () => {
+    const c46 = {
+      weightGrams: 16600,
+      sizeCm: 59,
+      quantity: 1,
+      unitPriceBRL: 5810,
+      realLengthCm: 59,
+      realWidthCm: 15,
+      realHeightCm: 20,
+    };
+    expect(computeShipment([c46], configWithExtraBoxes)).toEqual({
+      ok: true,
+      shipment: { box: { lengthCm: 70, widthCm: 40, heightCm: 30 }, weightGrams: 16600 + 500, insuranceValueBRL: 5810 },
+    });
+  });
+
+  it("peça que cabe em G3 E em G4 escolhe a MENOR que serve (G3, testada primeiro na ordem M→G2→G3→G4)", () => {
+    // Dimensões hipotéticas (não um SKU real) escolhidas só para cair dentro
+    // das duas caixas ao mesmo tempo: 31x21x14 +10cm por lado = [41,31,24].
+    // G3 ordenado [65,45,25]: 41<=65, 31<=45, 24<=25 — cabe. G4 ordenado
+    // [70,40,30] também caberia, mas G3 vem primeiro em extraBoxes e deve
+    // ser a escolhida (G4 nunca é sequer testada neste caso).
+    const peca = {
+      weightGrams: 9500,
+      sizeCm: 31,
+      quantity: 1,
+      unitPriceBRL: 2000,
+      realLengthCm: 31,
+      realWidthCm: 21,
+      realHeightCm: 14,
+    };
+    expect(computeShipment([peca], configWithExtraBoxes)).toEqual({
+      ok: true,
+      shipment: { box: { lengthCm: 65, widthCm: 45, heightCm: 25 }, weightGrams: 9500 + 500, insuranceValueBRL: 2000 },
+    });
+  });
+
+  it("peça única com 3 medidas reais que não cabe em NENHUMA caixa, nem G4 (C47, 41x50x10) fica over_limits", () => {
     expect(computeShipment([capelaC47()], configWithExtraBoxes)).toEqual({ ok: false, reason: "over_limits" });
   });
 
@@ -186,7 +250,7 @@ describe("computeShipment — caixas extras (G2/G3, medidas reais)", () => {
     expect(computeShipment([duasUnidades], configWithExtraBoxes)).toEqual({ ok: false, reason: "over_limits" });
   });
 
-  it("peso de embalagem: 300g na M, 500g na G2/G3 (configuráveis)", () => {
+  it("peso de embalagem: 300g na M, 500g na G2/G3/G4 (configuráveis)", () => {
     const naM = computeShipment([item()], configWithExtraBoxes);
     expect(naM).toMatchObject({ shipment: { weightGrams: 80 + 300 } });
 
@@ -204,10 +268,15 @@ describe("computeShipment — caixas extras (G2/G3, medidas reais)", () => {
       SHIPPING_BOX_G3_WIDTH_CM: 50,
       SHIPPING_BOX_G3_HEIGHT_CM: 30,
       SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: 700,
+      SHIPPING_BOX_G4_LENGTH_CM: 80,
+      SHIPPING_BOX_G4_WIDTH_CM: 60,
+      SHIPPING_BOX_G4_HEIGHT_CM: 40,
+      SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: 900,
     });
     expect(customExtra).toEqual([
       { box: { lengthCm: 55, widthCm: 35, heightCm: 25 }, packagingWeightG: 450 },
       { box: { lengthCm: 70, widthCm: 50, heightCm: 30 }, packagingWeightG: 700 },
+      { box: { lengthCm: 80, widthCm: 60, heightCm: 40 }, packagingWeightG: 900 },
     ]);
 
     // C47 (41x50x10) não cabe em NENHUMA caixa com a folga padrão de 5cm
@@ -216,7 +285,8 @@ describe("computeShipment — caixas extras (G2/G3, medidas reais)", () => {
     // acréscimo) cabem: [41,50,10] ordenado [50,41,10] vs caixa ordenada
     // [70,50,30] — confirma que a folga vem da config (não um valor fixo no
     // código): a MESMA peça que não cabia em lugar nenhum passa a caber
-    // só porque a margem mudou.
+    // só porque a margem mudou. G3 (não G4) é a escolhida, mesmo as duas
+    // servindo, porque vem primeiro na ordem M→G2→G3→G4.
     const semFolga: ShipmentConfig = { ...config, extraBoxes: customExtra, extraBoxMarginCm: 0 };
     expect(computeShipment([capelaC47()], semFolga)).toMatchObject({
       ok: true,

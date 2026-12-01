@@ -50,8 +50,8 @@ const envSchema = z.object({
   // Caixas extras (feat/frete-caixa-por-peca, ver lib/shipping/shipment.ts) —
   // só usadas quando a peça (pedido de 1 item) tem as 3 medidas reais E não
   // cabe na caixa padrão pela regra do cubo de sempre. Nunca mudam o
-  // resultado de quem já cota hoje. G2 então G3, nessa ordem (a menor que
-  // servir).
+  // resultado de quem já cota hoje. G2, G3, então G4 (feat/frete-caixa-g4),
+  // nessa ordem (a menor que servir).
   SHIPPING_BOX_G2_LENGTH_CM: z.coerce.number().positive().optional().default(50),
   SHIPPING_BOX_G2_WIDTH_CM: z.coerce.number().positive().optional().default(30),
   SHIPPING_BOX_G2_HEIGHT_CM: z.coerce.number().positive().optional().default(25),
@@ -60,8 +60,18 @@ const envSchema = z.object({
   SHIPPING_BOX_G3_WIDTH_CM: z.coerce.number().positive().optional().default(45),
   SHIPPING_BOX_G3_HEIGHT_CM: z.coerce.number().positive().optional().default(25),
   SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: z.coerce.number().positive().optional().default(500),
+  // Decisão do dono (feat/frete-caixa-g4): testada DEPOIS de G3, mesma folga
+  // de SHIPPING_BOX_EXTRA_MARGIN_CM. Maior lado (70cm) dentro do limite de
+  // transportadora (PACKAGE_MAX_SIDE_CM=105, ver lib/shipping/limits.ts), mas
+  // a tarifa real dos Correios para pacote com lado >=70cm é A CONFIRMAR na
+  // cotação real (Melhor Envio) — este código não simula tarifa, só decide
+  // a caixa e consulta o provedor de verdade.
+  SHIPPING_BOX_G4_LENGTH_CM: z.coerce.number().positive().optional().default(70),
+  SHIPPING_BOX_G4_WIDTH_CM: z.coerce.number().positive().optional().default(40),
+  SHIPPING_BOX_G4_HEIGHT_CM: z.coerce.number().positive().optional().default(30),
+  SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: z.coerce.number().positive().optional().default(500),
   // Folga por lado (cm) somada 2x a cada medida real da peça (frente + fundo
-  // do espaço dentro da caixa) antes de comparar com as caixas G2/G3.
+  // do espaço dentro da caixa) antes de comparar com as caixas G2/G3/G4.
   SHIPPING_BOX_EXTRA_MARGIN_CM: z.coerce.number().nonnegative().optional().default(5),
 
   // Base das URLs absolutas do sitemap público (ver routes/sitemap.routes.ts)
