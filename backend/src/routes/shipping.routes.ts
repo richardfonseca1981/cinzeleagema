@@ -6,7 +6,7 @@ import { createIpRateLimiter } from "../middleware/rateLimit";
 import { asyncHandler } from "../utils/asyncHandler";
 import { HttpError } from "../middleware/errorHandler";
 import { BRAZIL_POSTAL_CODE_REGEX, normalizePostalCode, shippingQuoteSchema } from "../schemas/shipping.schema";
-import { BOX_FILL_FACTOR, getShipmentConfig } from "../lib/shipping/shipment";
+import { BOX_FILL_FACTOR, getExtraShipmentBoxes, getShipmentConfig } from "../lib/shipping/shipment";
 import { getShippingQuote } from "../lib/shipping/quoteService";
 import { lookupPostalCode } from "../lib/shipping/viaCep";
 
@@ -67,12 +67,21 @@ shippingRouter.get(
     const zones = await prisma.shippingZone.findMany({ select: { active: true, countries: true } });
     const activeZones = zones.filter((zone) => zone.active);
     const { box, packagingWeightG } = getShipmentConfig(env);
+    // Caixas extras (feat/frete-caixa-por-peca) — campo ADITIVO: quem já lia
+    // só `box`/`packagingWeightG`/`maxItemSizeCm`/`boxFillFactor` (a caixa M,
+    // igual sempre) continua recebendo os mesmos valores sem mudança.
+    const extraBoxes = getExtraShipmentBoxes(env).map((tier) => ({
+      box: { lengthCm: tier.box.lengthCm, widthCm: tier.box.widthCm, heightCm: tier.box.heightCm },
+      packagingWeightG: tier.packagingWeightG,
+    }));
     res.json({
       domestic: {
         box: { lengthCm: box.lengthCm, widthCm: box.widthCm, heightCm: box.heightCm },
         packagingWeightG,
         maxItemSizeCm: Math.min(box.lengthCm, box.widthCm, box.heightCm),
         boxFillFactor: BOX_FILL_FACTOR,
+        extraBoxes,
+        extraBoxMarginCm: env.SHIPPING_BOX_EXTRA_MARGIN_CM,
         melhorEnvioTokenConfigured: Boolean(env.MELHOR_ENVIO_TOKEN),
         originCepConfigured: Boolean(env.SHIPPING_ORIGIN_CEP),
         sandbox: env.MELHOR_ENVIO_SANDBOX,

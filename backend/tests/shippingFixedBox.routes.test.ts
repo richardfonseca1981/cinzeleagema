@@ -20,6 +20,7 @@ const originalShippingEnv = {
   SHIPPING_BOX_LENGTH_CM: env.SHIPPING_BOX_LENGTH_CM,
   SHIPPING_BOX_WIDTH_CM: env.SHIPPING_BOX_WIDTH_CM,
   SHIPPING_BOX_HEIGHT_CM: env.SHIPPING_BOX_HEIGHT_CM,
+  SHIPPING_BOX_EXTRA_MARGIN_CM: env.SHIPPING_BOX_EXTRA_MARGIN_CM,
 };
 
 function configureMelhorEnvio() {
@@ -159,6 +160,150 @@ describe("POST /api/shipping/quote — caixa fixa", () => {
 
     expect(res.body.unavailable).toEqual({ reason: "over_limits" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// feat/frete-caixa-por-peca: caixas extras (G2/G3) escolhidas a partir das
+// 3 medidas reais, só pra pedido de 1 peça/quantidade 1 que não cabe em M.
+describe("POST /api/shipping/quote — caixas extras (G2/G3, medidas reais)", () => {
+  async function quoteBody(productId: string, quantity = 1) {
+    return request(app)
+      .post("/api/shipping/quote")
+      .send({ country: "BR", postalCode: "01001000", items: [{ productId, quantity }] });
+  }
+
+  it("peça com 3 medidas reais que não cabe em M: envia a caixa G2 (50x30x25) com embalagem de 500g", async () => {
+    configureMelhorEnvio();
+    const fetchMock = mockExternalFetch();
+    // 40x20x14 real (capela C13) — sizeCm 40 > 25, não cabe em M pelo cubo.
+    const product = await createProduct({
+      sizeCm: 40,
+      weightGrams: 8500,
+      price: 3000,
+      realLengthCm: 40,
+      realWidthCm: 20,
+      realHeightCm: 14,
+    });
+
+    const res = await quoteBody(product.id);
+
+    expect(res.status).toBe(200);
+    expect(res.body.unavailable).toBeNull();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes("melhorenvio.com.br"));
+    const payload = JSON.parse(call![1].body);
+    expect(payload.products).toEqual([
+      { id: "pedido", length: 50, width: 30, height: 25, weight: 9, insurance_value: 3000, quantity: 1 },
+    ]);
+  });
+
+  it("peça com 3 medidas reais que só cabe em G3 (65x45x25)", async () => {
+    configureMelhorEnvio();
+    const fetchMock = mockExternalFetch();
+    // 54x23x10 real (capela C34) — não cabe em G2 (50x30x25), cabe em G3.
+    const product = await createProduct({
+      sizeCm: 54,
+      weightGrams: 12100,
+      price: 2420,
+      realLengthCm: 54,
+      realWidthCm: 23,
+      realHeightCm: 10,
+    });
+
+    const res = await quoteBody(product.id);
+
+    expect(res.status).toBe(200);
+    expect(res.body.unavailable).toBeNull();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes("melhorenvio.com.br"));
+    const payload = JSON.parse(call![1].body);
+    expect(payload.products).toEqual([
+      { id: "pedido", length: 65, width: 45, height: 25, weight: 12.6, insurance_value: 2420, quantity: 1 },
+    ]);
+  });
+
+  it("peça com 3 medidas reais que não cabe em NENHUMA caixa (C47, 41x50x10 + folga 5cm) fica over_limits", async () => {
+    configureMelhorEnvio();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const product = await createProduct({
+      sizeCm: 41,
+      weightGrams: 12400,
+      price: 4340,
+      realLengthCm: 41,
+      realWidthCm: 50,
+      realHeightCm: 10,
+    });
+
+    const res = await quoteBody(product.id);
+
+    expect(res.body.unavailable).toEqual({ reason: "over_limits" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("peça sem as 3 medidas reais e sizeCm > 25 continua over_limits (não testa G2/G3)", async () => {
+    configureMelhorEnvio();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const product = await createProduct({ sizeCm: 40, weightGrams: 2000 }); // sem realLengthCm/WidthCm/HeightCm
+
+    const res = await quoteBody(product.id);
+
+    expect(res.body.unavailable).toEqual({ reason: "over_limits" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("pedido com 2 peças, mesmo com medidas reais nas duas, usa a regra do cubo só na caixa M", async () => {
+    configureMelhorEnvio();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const a = await createProduct({ sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 });
+    const b = await createProduct({ sizeCm: 38, weightGrams: 9900, realLengthCm: 38, realWidthCm: 20, realHeightCm: 14 });
+
+    const res = await request(app)
+      .post("/api/shipping/quote")
+      .send({
+        country: "BR",
+        postalCode: "01001000",
+        items: [{ productId: a.id, quantity: 1 }, { productId: b.id, quantity: 1 }],
+      });
+
+    expect(res.body.unavailable).toEqual({ reason: "over_limits" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("peça única com medida real mas quantidade 2 usa a regra do cubo só na caixa M", async () => {
+    configureMelhorEnvio();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const product = await createProduct({ sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 });
+
+    const res = await quoteBody(product.id, 2);
+
+    expect(res.body.unavailable).toEqual({ reason: "over_limits" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("dimensões e folga das caixas extras vêm de variáveis de ambiente", async () => {
+    configureMelhorEnvio();
+    env.SHIPPING_BOX_EXTRA_MARGIN_CM = 0; // sem folga nesta rodada
+    const fetchMock = mockExternalFetch();
+    // 41x50x10 (C47) não cabe em G3 (65x45x25) com folga 5cm (ver teste
+    // acima), mas cabe SEM folga: ordenado [50,41,10] vs [65,45,25].
+    const product = await createProduct({
+      sizeCm: 41,
+      weightGrams: 12400,
+      price: 4340,
+      realLengthCm: 41,
+      realWidthCm: 50,
+      realHeightCm: 10,
+    });
+
+    const res = await quoteBody(product.id);
+
+    expect(res.status).toBe(200);
+    expect(res.body.unavailable).toBeNull();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes("melhorenvio.com.br"));
+    const payload = JSON.parse(call![1].body);
+    expect(payload.products[0]).toMatchObject({ length: 65, width: 45, height: 25 });
   });
 });
 

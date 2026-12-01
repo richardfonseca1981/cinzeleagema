@@ -36,6 +36,11 @@ export function ProductForm() {
   const [sku, setSku] = useState("");
   const [weightGrams, setWeightGrams] = useState("");
   const [sizeCm, setSizeCm] = useState("");
+  // Medidas reais opcionais (feat/frete-caixa-por-peca) — nunca substituem
+  // peso/Tamanho acima; vazio = null (comportamento de frete de hoje).
+  const [realLengthCm, setRealLengthCm] = useState("");
+  const [realWidthCm, setRealWidthCm] = useState("");
+  const [realHeightCm, setRealHeightCm] = useState("");
   const [trackStock, setTrackStock] = useState(false);
   const [stockQty, setStockQty] = useState("");
 
@@ -69,6 +74,9 @@ export function ProductForm() {
         setSku(product.sku ?? "");
         setWeightGrams(String(product.weightGrams));
         setSizeCm(String(product.sizeCm));
+        setRealLengthCm(product.realLengthCm ?? "");
+        setRealWidthCm(product.realWidthCm ?? "");
+        setRealHeightCm(product.realHeightCm ?? "");
         setTrackStock(product.trackStock);
         setStockQty(product.stockQty !== null ? String(product.stockQty) : "");
         setImages(product.images ?? []);
@@ -101,6 +109,11 @@ export function ProductForm() {
       sku: sku || null,
       weightGrams: weightGrams.trim() !== "" ? Number(weightGrams) : 0,
       sizeCm: sizeCm.trim() !== "" ? Number(sizeCm) : 0,
+      // Opcionais de verdade (null quando vazio, nunca 0) — diferente do
+      // sentinel de weightGrams/sizeCm acima.
+      realLengthCm: realLengthCm.trim() !== "" ? Number(realLengthCm) : null,
+      realWidthCm: realWidthCm.trim() !== "" ? Number(realWidthCm) : null,
+      realHeightCm: realHeightCm.trim() !== "" ? Number(realHeightCm) : null,
       trackStock,
       stockQty: trackStock && stockQty !== "" ? Number(stockQty) : null,
     };
@@ -290,6 +303,45 @@ export function ProductForm() {
                   className={inputClass}
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className={labelClass}>Comprimento real (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={realLengthCm}
+                  onChange={(e) => setRealLengthCm(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Largura real (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={realWidthCm}
+                  onChange={(e) => setRealWidthCm(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Altura real (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={realHeightCm}
+                  onChange={(e) => setRealHeightCm(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <p className="col-span-full text-xs text-[#64748B]">
+                Opcional; se vazio, o frete usa o Tamanho acima como lado de um cubo.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

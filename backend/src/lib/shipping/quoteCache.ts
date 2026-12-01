@@ -14,6 +14,16 @@ const store = new Map<string, CacheEntry>();
 
 // Chave = país + CEP + itens e quantidades (ordem estável, para que o mesmo
 // carrinho em ordens diferentes ainda bata no cache).
+//
+// Verificado em feat/frete-caixa-por-peca: a caixa escolhida (M/G2/G3) é
+// função pura de productId+quantity (via sizeCm/realLengthCm/WidthCm/
+// HeightCm, lidos do banco em quoteService.ts) e das variáveis de ambiente
+// de caixa/folga — os MESMOS insumos que já definem esta chave. Duas
+// cotações com a mesma chave sempre escolheriam a mesma caixa; não há
+// necessidade de incluir a caixa na chave. (Se o admin editar as medidas da
+// peça ou a configuração de caixa mudar, uma cotação já em cache por até 10
+// min pode ficar com a caixa antiga — mesmo risco que já existia hoje para
+// peso/preço/sizeCm, não uma lacuna nova desta feature.)
 export function buildQuoteCacheKey(
   country: string,
   postalCode: string,

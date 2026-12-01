@@ -1,7 +1,7 @@
 import { prisma } from "../prisma";
 import { env } from "../env";
 import { HttpError } from "../../middleware/errorHandler";
-import { computeShipment, getShipmentConfig, type ShipmentItem } from "./shipment";
+import { computeShipment, getExtraShipmentBoxes, getShipmentConfig, type ShipmentConfig, type ShipmentItem } from "./shipment";
 import { createMelhorEnvioProviderFromEnv } from "./melhorEnvioProvider";
 import { buildQuoteCacheKey, getCachedQuote, setCachedQuote } from "./quoteCache";
 import { lookupPostalCode } from "./viaCep";
@@ -61,6 +61,17 @@ export function buildInternationalResult(
 // precisa de uma consulta nova, não da mesma falha por mais 10 minutos.
 const TECHNICAL_FAILURES: ReadonlySet<ShippingUnavailableReason> = new Set(["provider_error", "not_configured"]);
 
+// Config completa (caixa M + caixas extras G2/G3, feat/frete-caixa-por-peca)
+// a partir do env — usada nos dois caminhos (nacional e internacional), já
+// que computeShipment é a mesma função pura nos dois.
+function fullShipmentConfig(): ShipmentConfig {
+  return {
+    ...getShipmentConfig(env),
+    extraBoxes: getExtraShipmentBoxes(env),
+    extraBoxMarginCm: env.SHIPPING_BOX_EXTRA_MARGIN_CM,
+  };
+}
+
 function cacheQuote(key: string, result: ShippingQuoteResult): void {
   if (result.unavailable && TECHNICAL_FAILURES.has(result.unavailable.reason)) return;
   setCachedQuote(key, result);
@@ -89,8 +100,11 @@ export async function getShippingQuote(
     }
   }
 
-  // Campos packageLength/Width/HeightCm do produto são obsoletos: o pedido é
-  // sempre uma única caixa fixa (shipment.ts). Vale para Brasil e exterior.
+  // Campos packageLength/Width/HeightCm do produto são obsoletos (sem uso).
+  // realLengthCm/WidthCm/HeightCm (feat/frete-caixa-por-peca) só mudam a
+  // caixa escolhida quando o pedido é essa única peça com quantidade 1 e ela
+  // não cabe na caixa M pela regra do cubo (ver computeShipment) — pedido
+  // com mais de uma peça sempre usa a regra do cubo, igual sempre.
   const shipmentItems: ShipmentItem[] = items.map((item) => {
     const product = productById.get(item.productId)!;
     return {
@@ -98,22 +112,27 @@ export async function getShippingQuote(
       sizeCm: Number(product.sizeCm),
       quantity: item.quantity,
       unitPriceBRL: Number(product.price),
+      realLengthCm: product.realLengthCm !== null ? Number(product.realLengthCm) : null,
+      realWidthCm: product.realWidthCm !== null ? Number(product.realWidthCm) : null,
+      realHeightCm: product.realHeightCm !== null ? Number(product.realHeightCm) : null,
     };
   });
+
+  const shipmentConfig = fullShipmentConfig();
 
   if (country !== "BR") {
     // Fora do Brasil: tabela cadastrada pelo cliente (sem API externa).
     const providerResult = await new InternationalTableProvider().calculateForItems(
       country,
       shipmentItems,
-      getShipmentConfig(env)
+      shipmentConfig
     );
     const result = buildInternationalResult(country, postalCode, providerResult);
     cacheQuote(cacheKey, result);
     return result;
   }
 
-  const computed = computeShipment(shipmentItems, getShipmentConfig(env));
+  const computed = computeShipment(shipmentItems, shipmentConfig);
   if (!computed.ok) {
     const result = buildUnavailableResult(country, postalCode, computed.reason);
     cacheQuote(cacheKey, result);

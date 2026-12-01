@@ -159,11 +159,17 @@ export interface Product {
   sku: string | null;
   weightGrams: string;
   sizeCm: string;
-  // Dimensões reais da caixa de envio — opcionais, só corrigem a estimativa
-  // automática de frete (ver backend lib/shipping/packageEstimator.ts).
+  // OBSOLETOS (sem uso no frete) — ver backend prisma/schema.prisma.
   packageLengthCm: string | null;
   packageWidthCm: string | null;
   packageHeightCm: string | null;
+  // Medidas reais da peça (feat/frete-caixa-por-peca) — opcionais; só mudam
+  // o resultado do frete quando a peça (pedido de 1 item) não cabe na caixa
+  // padrão pela regra do cubo de sempre (sizeCm/weightGrams continuam a
+  // fonte de verdade de hoje).
+  realLengthCm: string | null;
+  realWidthCm: string | null;
+  realHeightCm: string | null;
   trackStock: boolean;
   stockQty: number | null;
   images: ProductImage[];
@@ -252,6 +258,10 @@ export interface ShippingStatus {
     packagingWeightG: number;
     maxItemSizeCm: number;
     boxFillFactor: number;
+    // Caixas extras (feat/frete-caixa-por-peca) — só entram em jogo pra
+    // pedido de 1 peça com as 3 medidas reais que não cabe na caixa M acima.
+    extraBoxes: { box: { lengthCm: number; widthCm: number; heightCm: number }; packagingWeightG: number }[];
+    extraBoxMarginCm: number;
   };
   international: { zones: number; activeZones: number; activeCountries: number };
 }
