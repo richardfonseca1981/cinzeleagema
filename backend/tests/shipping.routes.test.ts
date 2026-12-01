@@ -359,10 +359,12 @@ describe("GET /api/shipping/status", () => {
       packagingWeightG: 300,
       maxItemSizeCm: 25,
       boxFillFactor: 0.6,
-      // Caixas extras (feat/frete-caixa-por-peca) — valores padrão de lib/env.ts.
+      // Caixas extras (feat/frete-caixa-por-peca, feat/frete-caixa-g4) —
+      // valores padrão de lib/env.ts.
       extraBoxes: [
         { box: { lengthCm: 50, widthCm: 30, heightCm: 25 }, packagingWeightG: 500 },
         { box: { lengthCm: 65, widthCm: 45, heightCm: 25 }, packagingWeightG: 500 },
+        { box: { lengthCm: 70, widthCm: 40, heightCm: 30 }, packagingWeightG: 500 },
       ],
       extraBoxMarginCm: 5,
     });

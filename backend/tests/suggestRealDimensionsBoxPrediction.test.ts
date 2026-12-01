@@ -3,8 +3,8 @@ import { predictBox, type ExtractedDims } from "../src/scripts/suggestRealDimens
 import { getExtraShipmentBoxes, type ShipmentConfig } from "../src/lib/shipping/shipment";
 
 // Mesmos valores padrão de lib/env.ts (M 40x30x25/300g, G2 50x30x25/500g,
-// G3 65x45x25/500g, folga 5cm por lado) — espelha shipmentConfigFromProcessEnv()
-// sem variáveis de ambiente setadas.
+// G3 65x45x25/500g, G4 70x40x30/500g, folga 5cm por lado) — espelha
+// shipmentConfigFromProcessEnv() sem variáveis de ambiente setadas.
 const config: ShipmentConfig = {
   box: { lengthCm: 40, widthCm: 30, heightCm: 25 },
   packagingWeightG: 300,
@@ -17,6 +17,10 @@ const config: ShipmentConfig = {
     SHIPPING_BOX_G3_WIDTH_CM: 45,
     SHIPPING_BOX_G3_HEIGHT_CM: 25,
     SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: 500,
+    SHIPPING_BOX_G4_LENGTH_CM: 70,
+    SHIPPING_BOX_G4_WIDTH_CM: 40,
+    SHIPPING_BOX_G4_HEIGHT_CM: 30,
+    SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: 500,
   }),
   extraBoxMarginCm: 5,
 };
@@ -34,9 +38,14 @@ describe("predictBox", () => {
     expect(prediction).toEqual({ label: "G2", chargedWeightG: 8500 + 500 });
   });
 
-  it("C47 (41x50x10) não cabe em M, G2 nem G3 com a folga de 5cm — nenhuma", () => {
+  it("C47 (41x50x10) não cabe em M, G2, G3 nem G4 com a folga de 5cm — nenhuma", () => {
     const prediction = predictBox({ weightGrams: 12400, sizeCm: 41, unitPriceBRL: 4340 }, dims(41, 50, 10), config);
     expect(prediction).toEqual({ label: "nenhuma", chargedWeightG: null });
+  });
+
+  it("peça que só cabe em G4 (52x24x16, C18 real — ordenado+folga [62,34,26]: falha em G3 na altura 26>25, cabe em G4)", () => {
+    const prediction = predictBox({ weightGrams: 18100, sizeCm: 52, unitPriceBRL: 4525 }, dims(52, 24, 16), config);
+    expect(prediction).toEqual({ label: "G4", chargedWeightG: 18100 + 500 });
   });
 
   it("peça que cabe em G3 mas não em G2", () => {

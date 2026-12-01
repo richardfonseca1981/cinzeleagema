@@ -12,7 +12,7 @@ export const DEFAULT_PACKAGING_WEIGHT_G = 300;
 
 // Fração do volume da caixa que as peças podem ocupar (o resto é
 // enchimento/proteção). Premissa conservadora. Só vale pra regra do cubo
-// (caixa M) — as caixas extras (G2/G3) usam a regra 3D, sem fator de
+// (caixa M) — as caixas extras (G2/G3/G4) usam a regra 3D, sem fator de
 // ocupação (ver fits3DWithMargin).
 export const BOX_FILL_FACTOR = 0.6;
 
@@ -27,8 +27,16 @@ export const DEFAULT_BOX_G3_LENGTH_CM = 65;
 export const DEFAULT_BOX_G3_WIDTH_CM = 45;
 export const DEFAULT_BOX_G3_HEIGHT_CM = 25;
 export const DEFAULT_BOX_G3_PACKAGING_WEIGHT_G = 500;
+// G4 (feat/frete-caixa-g4, decisão do dono) — testada DEPOIS de G3. Maior
+// lado (70cm) dentro do limite de transportadora (PACKAGE_MAX_SIDE_CM=105,
+// ver limits.ts); a tarifa real dos Correios para esse tamanho é A
+// CONFIRMAR na cotação real (não simulada neste módulo).
+export const DEFAULT_BOX_G4_LENGTH_CM = 70;
+export const DEFAULT_BOX_G4_WIDTH_CM = 40;
+export const DEFAULT_BOX_G4_HEIGHT_CM = 30;
+export const DEFAULT_BOX_G4_PACKAGING_WEIGHT_G = 500;
 // Folga por lado (cm), somada 2x a cada medida real (frente + fundo do
-// espaço livre dentro da caixa) antes de comparar com G2/G3.
+// espaço livre dentro da caixa) antes de comparar com G2/G3/G4.
 export const DEFAULT_BOX_EXTRA_MARGIN_CM = 5;
 
 export interface ShipmentBoxTier {
@@ -82,10 +90,11 @@ export function getShipmentConfig(source: {
   };
 }
 
-// Caixas G2 e G3 (nessa ordem) a partir das variáveis de ambiente — ver
-// ShipmentConfig.extraBoxes. Função separada de getShipmentConfig para não
-// mudar a assinatura/retorno que /api/shipping/status e o "simulate" do
-// admin já leem.
+// Caixas G2, G3 e G4 (nessa ordem, a menor que servir) a partir das
+// variáveis de ambiente — ver ShipmentConfig.extraBoxes. Função separada de
+// getShipmentConfig para não mudar a assinatura/retorno que
+// /api/shipping/status e o "simulate" do admin já leem (ambos só iteram o
+// array, então G4 aparece neles sem mudança adicional).
 export function getExtraShipmentBoxes(source: {
   SHIPPING_BOX_G2_LENGTH_CM: number;
   SHIPPING_BOX_G2_WIDTH_CM: number;
@@ -95,6 +104,10 @@ export function getExtraShipmentBoxes(source: {
   SHIPPING_BOX_G3_WIDTH_CM: number;
   SHIPPING_BOX_G3_HEIGHT_CM: number;
   SHIPPING_BOX_G3_PACKAGING_WEIGHT_G: number;
+  SHIPPING_BOX_G4_LENGTH_CM: number;
+  SHIPPING_BOX_G4_WIDTH_CM: number;
+  SHIPPING_BOX_G4_HEIGHT_CM: number;
+  SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: number;
 }): ShipmentBoxTier[] {
   return [
     {
@@ -112,6 +125,14 @@ export function getExtraShipmentBoxes(source: {
         heightCm: source.SHIPPING_BOX_G3_HEIGHT_CM,
       },
       packagingWeightG: source.SHIPPING_BOX_G3_PACKAGING_WEIGHT_G,
+    },
+    {
+      box: {
+        lengthCm: source.SHIPPING_BOX_G4_LENGTH_CM,
+        widthCm: source.SHIPPING_BOX_G4_WIDTH_CM,
+        heightCm: source.SHIPPING_BOX_G4_HEIGHT_CM,
+      },
+      packagingWeightG: source.SHIPPING_BOX_G4_PACKAGING_WEIGHT_G,
     },
   ];
 }
@@ -157,8 +178,8 @@ function fits3DWithMargin(dims: [number, number, number], box: ShippingBox, marg
 //    esta feature) — se couber, usa M e PARA AQUI (resultado idêntico ao de
 //    antes para quem já cota hoje, com ou sem medida real cadastrada);
 //  - só se NÃO couber em M: se o pedido for de uma única peça (quantity 1)
-//    com as 3 medidas reais, testa as caixas extras (G2, G3, nessa ordem)
-//    pela regra 3D com folga; a primeira que servir é a escolhida;
+//    com as 3 medidas reais, testa as caixas extras (G2, G3, G4, nessa
+//    ordem) pela regra 3D com folga; a primeira que servir é a escolhida;
 //  - qualquer outro caso que não coube em M (peça sem as 3 medidas, ou
 //    pedido com mais de uma peça/quantidade) -> over_limits, sem testar
 //    caixa extra — exatamente o comportamento de antes desta feature;

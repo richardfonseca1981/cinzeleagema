@@ -17,6 +17,10 @@ import {
   DEFAULT_BOX_G3_WIDTH_CM,
   DEFAULT_BOX_G3_HEIGHT_CM,
   DEFAULT_BOX_G3_PACKAGING_WEIGHT_G,
+  DEFAULT_BOX_G4_LENGTH_CM,
+  DEFAULT_BOX_G4_WIDTH_CM,
+  DEFAULT_BOX_G4_HEIGHT_CM,
+  DEFAULT_BOX_G4_PACKAGING_WEIGHT_G,
   DEFAULT_BOX_EXTRA_MARGIN_CM,
   type ShipmentConfig,
   type ShipmentItem,
@@ -129,6 +133,13 @@ function shipmentConfigFromProcessEnv(): ShipmentConfig {
       "SHIPPING_BOX_G3_PACKAGING_WEIGHT_G",
       DEFAULT_BOX_G3_PACKAGING_WEIGHT_G
     ),
+    SHIPPING_BOX_G4_LENGTH_CM: numberFromEnv("SHIPPING_BOX_G4_LENGTH_CM", DEFAULT_BOX_G4_LENGTH_CM),
+    SHIPPING_BOX_G4_WIDTH_CM: numberFromEnv("SHIPPING_BOX_G4_WIDTH_CM", DEFAULT_BOX_G4_WIDTH_CM),
+    SHIPPING_BOX_G4_HEIGHT_CM: numberFromEnv("SHIPPING_BOX_G4_HEIGHT_CM", DEFAULT_BOX_G4_HEIGHT_CM),
+    SHIPPING_BOX_G4_PACKAGING_WEIGHT_G: numberFromEnv(
+      "SHIPPING_BOX_G4_PACKAGING_WEIGHT_G",
+      DEFAULT_BOX_G4_PACKAGING_WEIGHT_G
+    ),
   });
   return {
     box,
@@ -142,8 +153,13 @@ function sameBox(a: ShippingBox, b: ShippingBox): boolean {
   return a.lengthCm === b.lengthCm && a.widthCm === b.widthCm && a.heightCm === b.heightCm;
 }
 
+// Rótulo de cada posição de config.extraBoxes, na mesma ordem em que
+// getExtraShipmentBoxes() as monta (G2, G3, G4) — só para exibição no CSV;
+// a escolha em si é inteiramente feita por computeShipment.
+const EXTRA_BOX_LABELS = ["G2", "G3", "G4"] as const;
+
 export interface BoxPrediction {
-  label: "M" | "G2" | "G3" | "nenhuma";
+  label: "M" | (typeof EXTRA_BOX_LABELS)[number] | "nenhuma";
   chargedWeightG: number | null;
 }
 
@@ -171,9 +187,12 @@ export function predictBox(
   const { box: chosenBox } = result.shipment;
   const extraBoxes = config.extraBoxes ?? [];
   let label: BoxPrediction["label"] = "nenhuma";
-  if (sameBox(chosenBox, config.box)) label = "M";
-  else if (extraBoxes[0] && sameBox(chosenBox, extraBoxes[0].box)) label = "G2";
-  else if (extraBoxes[1] && sameBox(chosenBox, extraBoxes[1].box)) label = "G3";
+  if (sameBox(chosenBox, config.box)) {
+    label = "M";
+  } else {
+    const tierIndex = extraBoxes.findIndex((tier) => sameBox(chosenBox, tier.box));
+    if (tierIndex >= 0 && EXTRA_BOX_LABELS[tierIndex]) label = EXTRA_BOX_LABELS[tierIndex];
+  }
 
   return { label, chargedWeightG: result.shipment.weightGrams };
 }

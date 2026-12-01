@@ -163,9 +163,10 @@ describe("POST /api/shipping/quote — caixa fixa", () => {
   });
 });
 
-// feat/frete-caixa-por-peca: caixas extras (G2/G3) escolhidas a partir das
-// 3 medidas reais, só pra pedido de 1 peça/quantidade 1 que não cabe em M.
-describe("POST /api/shipping/quote — caixas extras (G2/G3, medidas reais)", () => {
+// feat/frete-caixa-por-peca / feat/frete-caixa-g4: caixas extras (G2/G3/G4)
+// escolhidas a partir das 3 medidas reais, só pra pedido de 1 peça/
+// quantidade 1 que não cabe em M.
+describe("POST /api/shipping/quote — caixas extras (G2/G3/G4, medidas reais)", () => {
   async function quoteBody(productId: string, quantity = 1) {
     return request(app)
       .post("/api/shipping/quote")
@@ -220,7 +221,32 @@ describe("POST /api/shipping/quote — caixas extras (G2/G3, medidas reais)", ()
     ]);
   });
 
-  it("peça com 3 medidas reais que não cabe em NENHUMA caixa (C47, 41x50x10 + folga 5cm) fica over_limits", async () => {
+  it("peça com 3 medidas reais que só cabe em G4 (70x40x30, feat/frete-caixa-g4)", async () => {
+    configureMelhorEnvio();
+    const fetchMock = mockExternalFetch();
+    // 52x24x16 real (capela C18) — ordenado+folga [62,34,26]: não cabe em
+    // G2 (50x30x25: 62>50) nem em G3 (65x45x25: 26>25 na altura), cabe em G4.
+    const product = await createProduct({
+      sizeCm: 52,
+      weightGrams: 18100,
+      price: 4525,
+      realLengthCm: 52,
+      realWidthCm: 24,
+      realHeightCm: 16,
+    });
+
+    const res = await quoteBody(product.id);
+
+    expect(res.status).toBe(200);
+    expect(res.body.unavailable).toBeNull();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes("melhorenvio.com.br"));
+    const payload = JSON.parse(call![1].body);
+    expect(payload.products).toEqual([
+      { id: "pedido", length: 70, width: 40, height: 30, weight: 18.6, insurance_value: 4525, quantity: 1 },
+    ]);
+  });
+
+  it("peça com 3 medidas reais que não cabe em NENHUMA caixa, nem G4 (C47, 41x50x10 + folga 5cm) fica over_limits", async () => {
     configureMelhorEnvio();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -239,7 +265,7 @@ describe("POST /api/shipping/quote — caixas extras (G2/G3, medidas reais)", ()
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("peça sem as 3 medidas reais e sizeCm > 25 continua over_limits (não testa G2/G3)", async () => {
+  it("peça sem as 3 medidas reais e sizeCm > 25 continua over_limits (não testa G2/G3/G4)", async () => {
     configureMelhorEnvio();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
