@@ -52,9 +52,10 @@ export interface FeedItem {
   productType: string | null;
   googleProductCategory: string | null;
   customLabel0: string | null;
-  // feat/feed-shipping-label: "caixa_g2"/"caixa_g3"/"caixa_g4"/"a_combinar",
-  // ou null quando a peça cabe na caixa M (sem label — mantém a tabela de
-  // frete atual do Merchant Center, por região).
+  // feat/feed-shipping-label: "caixa_g2"/"caixa_g3"/"caixa_g4"/"caixa_m"/
+  // "a_combinar" — TODA peça tem exatamente um (nunca null, ver CONTEXT.md:
+  // decisão de não deixar nenhuma peça sem label, pra nenhuma tabela "todos
+  // os produtos" do Merchant Center se sobrepor às tabelas por label).
   shippingLabel: ShippingLabel;
 }
 
@@ -87,7 +88,7 @@ function buildDescriptionLeadLine(baseTitle: string, weightGramsNumber: number, 
   return weightSize ? `${baseTitle} – ${weightSize}` : baseTitle;
 }
 
-export type ShippingLabel = "caixa_g2" | "caixa_g3" | "caixa_g4" | "a_combinar" | null;
+export type ShippingLabel = "caixa_m" | "caixa_g2" | "caixa_g3" | "caixa_g4" | "a_combinar";
 
 function sameBox(a: ShippingBox, b: ShippingBox): boolean {
   return a.lengthCm === b.lengthCm && a.widthCm === b.widthCm && a.heightCm === b.heightCm;
@@ -97,13 +98,17 @@ function sameBox(a: ShippingBox, b: ShippingBox): boolean {
 // getExtraShipmentBoxes() as monta (G2, G3, G4) — ver shipment.ts.
 const EXTRA_BOX_LABELS = ["caixa_g2", "caixa_g3", "caixa_g4"] as const;
 
-// shipping_label do Merchant Center (feat/feed-shipping-label, DECISÃO: no
-// máximo 1 label por peça, já que o Google usa o MENOR frete quando há mais
-// de um — ver CONTEXT.md). Reaproveita a MESMA função real de escolha de
-// caixa do backend (computeShipment), como um pedido de 1 peça, quantidade
-// 1 — nunca reimplementa a regra de M/G2/G3/G4 aqui.
-//  - cabe em M (regra do cubo de sempre, com ou sem medida real) -> null
-//    (sem label — mantém a tabela de frete atual, por região, no painel);
+// shipping_label do Merchant Center (feat/feed-shipping-label, DECISÃO: toda
+// peça tem exatamente 1 label, nunca zero — ver CONTEXT.md. Com peça de
+// caixa M sem label, uma tabela "todos os produtos" cadastrada no painel
+// pra cobrir essas peças se sobreporia às tabelas de G2/G3/G4, e o Google
+// usa a MENOR tarifa quando mais de uma tabela se aplica à mesma peça).
+// Reaproveita a MESMA função real de escolha de caixa do backend
+// (computeShipment), como um pedido de 1 peça, quantidade 1 — nunca
+// reimplementa a regra de M/G2/G3/G4 aqui.
+//  - cabe em M (regra do cubo de sempre, com ou sem medida real) ->
+//    "caixa_m" (label próprio — mantém a MESMA tabela de frete atual, por
+//    região, só que agora restrita a este label no painel);
 //  - cabe em G2/G3/G4 (medidas reais + folga) -> o label correspondente;
 //  - não cabe em nenhuma (over_limits) OU faltam peso/tamanho
 //    (incomplete_product_data) -> "a_combinar" (nos dois casos não há
@@ -130,11 +135,11 @@ export function resolveShippingLabel(product: {
   if (!result.ok) return "a_combinar";
 
   const { box: chosenBox } = result.shipment;
-  if (sameBox(chosenBox, config.box)) return null;
+  if (sameBox(chosenBox, config.box)) return "caixa_m";
 
   const extraBoxes = config.extraBoxes ?? [];
   const tierIndex = extraBoxes.findIndex((tier) => sameBox(chosenBox, tier.box));
-  return tierIndex >= 0 ? EXTRA_BOX_LABELS[tierIndex] ?? null : null;
+  return tierIndex >= 0 ? EXTRA_BOX_LABELS[tierIndex] ?? "caixa_m" : "caixa_m";
 }
 
 // Única função que decide o CONTEÚDO de um item do feed a partir de uma
@@ -226,10 +231,11 @@ function renderItemXml(item: FeedItem): string {
     ...(item.googleProductCategory ? [`    <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>`] : []),
     ...(item.productType ? [`    <g:product_type>${escapeXml(item.productType)}</g:product_type>`] : []),
     ...(item.customLabel0 ? [`    <g:custom_label_0>${escapeXml(item.customLabel0)}</g:custom_label_0>`] : []),
-    // shipping_label (feat/feed-shipping-label) — só emitido quando a peça
-    // não cabe na caixa M (ver resolveShippingLabel); peça de caixa M sai
-    // sem o campo, mantendo a tabela de frete atual do Merchant Center.
-    ...(item.shippingLabel ? [`    <g:shipping_label>${escapeXml(item.shippingLabel)}</g:shipping_label>`] : []),
+    // shipping_label (feat/feed-shipping-label) — emitido em TODO item, sem
+    // condicional: toda peça tem exatamente 1 label (ver resolveShippingLabel
+    // e CONTEXT.md), nunca fica de fora pra nenhuma tabela "todos os
+    // produtos" do painel se sobrepor às tabelas por label.
+    `    <g:shipping_label>${escapeXml(item.shippingLabel)}</g:shipping_label>`,
     ...(item.weightKg !== null ? [`    <g:shipping_weight>${item.weightKg.toFixed(3)} kg</g:shipping_weight>`] : []),
     // product_length/product_weight (atributos do Google, confirmados na
     // especificação oficial — support.google.com/merchants/answer/11018531,

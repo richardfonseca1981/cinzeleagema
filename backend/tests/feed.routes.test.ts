@@ -135,7 +135,7 @@ describe("GET /api/feeds/google.xml", () => {
     expect(itemBlock.slice(0, itemBlock.indexOf("</item>"))).toContain("<g:shipping_label>caixa_g2</g:shipping_label>");
   });
 
-  it("peça de caixa M sai SEM <g:shipping_label> (mantém a tabela de frete atual)", async () => {
+  it("peça de caixa M sai com <g:shipping_label>caixa_m</g:shipping_label> — toda peça tem exatamente 1 label", async () => {
     const m = await createProductWithImage({
       name: "Pedrinha M",
       slug: "pedrinha-m",
@@ -147,7 +147,7 @@ describe("GET /api/feeds/google.xml", () => {
 
     const res = await request(app).get("/api/feeds/google.xml");
     const itemBlock = res.text.slice(res.text.indexOf(`<g:id>${m.id}</g:id>`));
-    expect(itemBlock.slice(0, itemBlock.indexOf("</item>"))).not.toContain("shipping_label");
+    expect(itemBlock.slice(0, itemBlock.indexOf("</item>"))).toContain("<g:shipping_label>caixa_m</g:shipping_label>");
   });
 
   it("peça desativada depois de já ter entrado some do feed na próxima chamada (cache não impede isso na própria API)", async () => {

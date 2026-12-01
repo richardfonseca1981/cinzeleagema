@@ -175,7 +175,8 @@ describe("buildFeedItem", () => {
 // escolha de caixa do backend (computeShipment, via resolveShippingLabel) —
 // usa os valores padrão de lib/env.ts (M 40x30x25, G2 50x30x25, G3 65x45x25,
 // G4 70x40x30, folga 5cm), já que o .env de teste não sobrescreve
-// SHIPPING_BOX_*.
+// SHIPPING_BOX_*. DECISÃO: toda peça tem exatamente 1 label (nunca null) —
+// caixa M tem label próprio "caixa_m", não fica sem nenhum.
 describe("buildFeedItem — shippingLabel", () => {
   it("peça com 3 medidas reais que só cabe em G2 (40x20x14, capela C13 real) -> 'caixa_g2'", () => {
     const item = buildFeedItem(
@@ -201,17 +202,17 @@ describe("buildFeedItem — shippingLabel", () => {
     expect(item.shippingLabel).toBe("caixa_g4");
   });
 
-  it("peça de caixa M, mesmo com as 3 medidas reais presentes, sai SEM label (null) — mantém a tabela de frete atual", () => {
+  it("peça de caixa M, mesmo com as 3 medidas reais presentes, tem label próprio 'caixa_m' (toda peça tem exatamente 1 label)", () => {
     const item = buildFeedItem(
       product({ sizeCm: 21, weightGrams: 2300, realLengthCm: 21, realWidthCm: 16, realHeightCm: 7 }),
       SITE_URL
     );
-    expect(item.shippingLabel).toBeNull();
+    expect(item.shippingLabel).toBe("caixa_m");
   });
 
-  it("peça pequena, sem nenhuma medida real cadastrada, sai SEM label (cabe em M pelo cubo de sempre)", () => {
+  it("peça pequena, sem nenhuma medida real cadastrada, tem label 'caixa_m' (cabe em M pelo cubo de sempre)", () => {
     const item = buildFeedItem(product({ sizeCm: 10, weightGrams: 250 }), SITE_URL);
-    expect(item.shippingLabel).toBeNull();
+    expect(item.shippingLabel).toBe("caixa_m");
   });
 
   it("C47 (41x50x10, com as 3 medidas reais) não cabe em NENHUMA caixa -> 'a_combinar'", () => {
@@ -317,17 +318,28 @@ describe("renderGoogleFeedXml", () => {
     expect(xml).not.toContain("cm-vendida-a1b2c3");
   });
 
-  it("<g:shipping_label> aparece (mesmo padrão de custom_label_0) para peça de G2/G3/G4/a_combinar", () => {
+  it("<g:shipping_label> aparece para peça de G2/G3/G4/a_combinar", () => {
     const g2 = product({ id: "cm-g2-a1b2c3", sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 });
     const items = buildFeedItems([g2], SITE_URL);
     const xml = renderGoogleFeedXml(items, SITE_URL);
     expect(xml).toContain("<g:shipping_label>caixa_g2</g:shipping_label>");
   });
 
-  it("<g:shipping_label> fica DE FORA do XML pra peça de caixa M (sem label)", () => {
+  it("<g:shipping_label>caixa_m</g:shipping_label> aparece TAMBÉM pra peça de caixa M — toda peça tem exatamente 1 label, nunca fica sem nenhum", () => {
     const m = product({ id: "cm-m-a1b2c3", sizeCm: 10, weightGrams: 250 });
     const items = buildFeedItems([m], SITE_URL);
     const xml = renderGoogleFeedXml(items, SITE_URL);
-    expect(xml).not.toContain("shipping_label");
+    expect(xml).toContain("<g:shipping_label>caixa_m</g:shipping_label>");
+  });
+
+  it("todo item do feed tem exatamente um <g:shipping_label> — nenhum fica de fora", () => {
+    const pieces = [
+      product({ id: "cm-m-x1", sizeCm: 10, weightGrams: 250 }),
+      product({ id: "cm-g2-x2", sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 }),
+      product({ id: "cm-ac-x3", sizeCm: 41, weightGrams: 12400, realLengthCm: 41, realWidthCm: 50, realHeightCm: 10 }),
+    ];
+    const items = buildFeedItems(pieces, SITE_URL);
+    const xml = renderGoogleFeedXml(items, SITE_URL);
+    expect(xml.match(/<g:shipping_label>/g)).toHaveLength(3);
   });
 });
