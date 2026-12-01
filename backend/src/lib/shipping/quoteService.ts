@@ -1,7 +1,8 @@
 import { prisma } from "../prisma";
 import { env } from "../env";
 import { HttpError } from "../../middleware/errorHandler";
-import { computeShipment, getExtraShipmentBoxes, getShipmentConfig, type ShipmentConfig, type ShipmentItem } from "./shipment";
+import { computeShipment, type ShipmentItem } from "./shipment";
+import { fullShipmentConfig } from "./shipmentConfig";
 import { createMelhorEnvioProviderFromEnv } from "./melhorEnvioProvider";
 import { buildQuoteCacheKey, getCachedQuote, setCachedQuote } from "./quoteCache";
 import { lookupPostalCode } from "./viaCep";
@@ -60,17 +61,6 @@ export function buildInternationalResult(
 // Falha técnica nunca entra no cache: o comprador toca em "Tentar de novo" e
 // precisa de uma consulta nova, não da mesma falha por mais 10 minutos.
 const TECHNICAL_FAILURES: ReadonlySet<ShippingUnavailableReason> = new Set(["provider_error", "not_configured"]);
-
-// Config completa (caixa M + caixas extras G2/G3, feat/frete-caixa-por-peca)
-// a partir do env — usada nos dois caminhos (nacional e internacional), já
-// que computeShipment é a mesma função pura nos dois.
-function fullShipmentConfig(): ShipmentConfig {
-  return {
-    ...getShipmentConfig(env),
-    extraBoxes: getExtraShipmentBoxes(env),
-    extraBoxMarginCm: env.SHIPPING_BOX_EXTRA_MARGIN_CM,
-  };
-}
 
 function cacheQuote(key: string, result: ShippingQuoteResult): void {
   if (result.unavailable && TECHNICAL_FAILURES.has(result.unavailable.reason)) return;

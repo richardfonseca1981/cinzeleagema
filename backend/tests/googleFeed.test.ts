@@ -17,6 +17,9 @@ function product(overrides: Partial<FeedProduct> = {}): FeedProduct {
     stockQty: null,
     weightGrams: 0,
     sizeCm: 0,
+    realLengthCm: null,
+    realWidthCm: null,
+    realHeightCm: null,
     images: [{ url: "https://pub-r2.example.com/foto1.webp" }],
     category: { slug: "pedras-brutas", name: "Pedras Brutas" },
     subcategory: null,
@@ -168,6 +171,63 @@ describe("buildFeedItem", () => {
   });
 });
 
+// feat/feed-shipping-label: shippingLabel reaproveita a MESMA função real de
+// escolha de caixa do backend (computeShipment, via resolveShippingLabel) —
+// usa os valores padrão de lib/env.ts (M 40x30x25, G2 50x30x25, G3 65x45x25,
+// G4 70x40x30, folga 5cm), já que o .env de teste não sobrescreve
+// SHIPPING_BOX_*.
+describe("buildFeedItem — shippingLabel", () => {
+  it("peça com 3 medidas reais que só cabe em G2 (40x20x14, capela C13 real) -> 'caixa_g2'", () => {
+    const item = buildFeedItem(
+      product({ sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 }),
+      SITE_URL
+    );
+    expect(item.shippingLabel).toBe("caixa_g2");
+  });
+
+  it("peça com 3 medidas reais que só cabe em G3 (54x23x10, capela C34 real) -> 'caixa_g3'", () => {
+    const item = buildFeedItem(
+      product({ sizeCm: 54, weightGrams: 12100, realLengthCm: 54, realWidthCm: 23, realHeightCm: 10 }),
+      SITE_URL
+    );
+    expect(item.shippingLabel).toBe("caixa_g3");
+  });
+
+  it("peça com 3 medidas reais que só cabe em G4 (52x24x16, capela C18 real) -> 'caixa_g4'", () => {
+    const item = buildFeedItem(
+      product({ sizeCm: 52, weightGrams: 18100, realLengthCm: 52, realWidthCm: 24, realHeightCm: 16 }),
+      SITE_URL
+    );
+    expect(item.shippingLabel).toBe("caixa_g4");
+  });
+
+  it("peça de caixa M, mesmo com as 3 medidas reais presentes, sai SEM label (null) — mantém a tabela de frete atual", () => {
+    const item = buildFeedItem(
+      product({ sizeCm: 21, weightGrams: 2300, realLengthCm: 21, realWidthCm: 16, realHeightCm: 7 }),
+      SITE_URL
+    );
+    expect(item.shippingLabel).toBeNull();
+  });
+
+  it("peça pequena, sem nenhuma medida real cadastrada, sai SEM label (cabe em M pelo cubo de sempre)", () => {
+    const item = buildFeedItem(product({ sizeCm: 10, weightGrams: 250 }), SITE_URL);
+    expect(item.shippingLabel).toBeNull();
+  });
+
+  it("C47 (41x50x10, com as 3 medidas reais) não cabe em NENHUMA caixa -> 'a_combinar'", () => {
+    const item = buildFeedItem(
+      product({ sizeCm: 41, weightGrams: 12400, realLengthCm: 41, realWidthCm: 50, realHeightCm: 10 }),
+      SITE_URL
+    );
+    expect(item.shippingLabel).toBe("a_combinar");
+  });
+
+  it("peça sem medidas reais e sizeCm > 25 (ex.: obelisco) -> 'a_combinar' (over_limits, sem como testar G2/G3/G4)", () => {
+    const item = buildFeedItem(product({ sizeCm: 62, weightGrams: 15780 }), SITE_URL);
+    expect(item.shippingLabel).toBe("a_combinar");
+  });
+});
+
 describe("buildFeedItems", () => {
   it("filtra peças não elegíveis (reaproveita evaluateFeedEligibility) e só monta item das elegíveis", () => {
     const eligible = product({ id: "cm-ok-a1b2c3" });
@@ -255,5 +315,19 @@ describe("renderGoogleFeedXml", () => {
     const items = buildFeedItems([sold], SITE_URL);
     const xml = renderGoogleFeedXml(items, SITE_URL);
     expect(xml).not.toContain("cm-vendida-a1b2c3");
+  });
+
+  it("<g:shipping_label> aparece (mesmo padrão de custom_label_0) para peça de G2/G3/G4/a_combinar", () => {
+    const g2 = product({ id: "cm-g2-a1b2c3", sizeCm: 40, weightGrams: 8500, realLengthCm: 40, realWidthCm: 20, realHeightCm: 14 });
+    const items = buildFeedItems([g2], SITE_URL);
+    const xml = renderGoogleFeedXml(items, SITE_URL);
+    expect(xml).toContain("<g:shipping_label>caixa_g2</g:shipping_label>");
+  });
+
+  it("<g:shipping_label> fica DE FORA do XML pra peça de caixa M (sem label)", () => {
+    const m = product({ id: "cm-m-a1b2c3", sizeCm: 10, weightGrams: 250 });
+    const items = buildFeedItems([m], SITE_URL);
+    const xml = renderGoogleFeedXml(items, SITE_URL);
+    expect(xml).not.toContain("shipping_label");
   });
 });

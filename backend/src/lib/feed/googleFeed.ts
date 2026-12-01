@@ -4,6 +4,9 @@ import { formatWeightSizePt } from "../seo/meta";
 import { escapeXml } from "../xml";
 import { evaluateFeedEligibility, type FeedEligibilityInput } from "./feedEligibility";
 import { GOOGLE_PRODUCT_CATEGORY_BY_CATEGORY_SLUG } from "./googleProductCategoryMap";
+import { computeShipment, type ShipmentItem } from "../shipping/shipment";
+import { fullShipmentConfig } from "../shipping/shipmentConfig";
+import type { ShippingBox } from "../shipping/types";
 
 // Sem marca própria por peça (cada peça é um item único, não industrializado
 // — ver CONTEXT.md) — "brand" do Google é preenchido com o nome da loja,
@@ -28,6 +31,12 @@ export interface FeedProduct extends FeedEligibilityInput {
   sizeCm: unknown; // Decimal do Prisma ou já convertido — 0 = "não informado".
   category: FeedCategory | null;
   subcategory: FeedSubcategory | null;
+  // Medidas reais (opcionais, feat/frete-caixa-por-peca) — mesmo shape de
+  // ShipmentItem (lib/shipping/shipment.ts), usadas só pra decidir o
+  // shipping_label (ver resolveShippingLabel abaixo), nunca pra outro campo.
+  realLengthCm: unknown;
+  realWidthCm: unknown;
+  realHeightCm: unknown;
 }
 
 export interface FeedItem {
@@ -43,6 +52,10 @@ export interface FeedItem {
   productType: string | null;
   googleProductCategory: string | null;
   customLabel0: string | null;
+  // feat/feed-shipping-label: "caixa_g2"/"caixa_g3"/"caixa_g4"/"a_combinar",
+  // ou null quando a peça cabe na caixa M (sem label — mantém a tabela de
+  // frete atual do Merchant Center, por região).
+  shippingLabel: ShippingLabel;
 }
 
 function truncate(value: string, maxLength: number): string {
@@ -72,6 +85,56 @@ function appendSizeToTitle(title: string, sizeCmNumber: number): string {
 function buildDescriptionLeadLine(baseTitle: string, weightGramsNumber: number, sizeCmNumber: number): string {
   const weightSize = formatWeightSizePt(weightGramsNumber, sizeCmNumber);
   return weightSize ? `${baseTitle} – ${weightSize}` : baseTitle;
+}
+
+export type ShippingLabel = "caixa_g2" | "caixa_g3" | "caixa_g4" | "a_combinar" | null;
+
+function sameBox(a: ShippingBox, b: ShippingBox): boolean {
+  return a.lengthCm === b.lengthCm && a.widthCm === b.widthCm && a.heightCm === b.heightCm;
+}
+
+// Rótulo de cada posição de config.extraBoxes, na mesma ordem em que
+// getExtraShipmentBoxes() as monta (G2, G3, G4) — ver shipment.ts.
+const EXTRA_BOX_LABELS = ["caixa_g2", "caixa_g3", "caixa_g4"] as const;
+
+// shipping_label do Merchant Center (feat/feed-shipping-label, DECISÃO: no
+// máximo 1 label por peça, já que o Google usa o MENOR frete quando há mais
+// de um — ver CONTEXT.md). Reaproveita a MESMA função real de escolha de
+// caixa do backend (computeShipment), como um pedido de 1 peça, quantidade
+// 1 — nunca reimplementa a regra de M/G2/G3/G4 aqui.
+//  - cabe em M (regra do cubo de sempre, com ou sem medida real) -> null
+//    (sem label — mantém a tabela de frete atual, por região, no painel);
+//  - cabe em G2/G3/G4 (medidas reais + folga) -> o label correspondente;
+//  - não cabe em nenhuma (over_limits) OU faltam peso/tamanho
+//    (incomplete_product_data) -> "a_combinar" (nos dois casos não há
+//    frete calculável pra essa peça isolada, mesmo resultado prático).
+export function resolveShippingLabel(product: {
+  weightGrams: number;
+  sizeCm: number;
+  realLengthCm: number | null;
+  realWidthCm: number | null;
+  realHeightCm: number | null;
+}): ShippingLabel {
+  const config = fullShipmentConfig();
+  const item: ShipmentItem = {
+    weightGrams: product.weightGrams,
+    sizeCm: product.sizeCm,
+    quantity: 1,
+    unitPriceBRL: 0, // irrelevante pra escolha de caixa — só entra no seguro, não lido aqui.
+    realLengthCm: product.realLengthCm,
+    realWidthCm: product.realWidthCm,
+    realHeightCm: product.realHeightCm,
+  };
+
+  const result = computeShipment([item], config);
+  if (!result.ok) return "a_combinar";
+
+  const { box: chosenBox } = result.shipment;
+  if (sameBox(chosenBox, config.box)) return null;
+
+  const extraBoxes = config.extraBoxes ?? [];
+  const tierIndex = extraBoxes.findIndex((tier) => sameBox(chosenBox, tier.box));
+  return tierIndex >= 0 ? EXTRA_BOX_LABELS[tierIndex] ?? null : null;
 }
 
 // Única função que decide o CONTEÚDO de um item do feed a partir de uma
@@ -107,6 +170,14 @@ export function buildFeedItem(product: FeedProduct, siteUrl: string): FeedItem {
   const leadLine = buildDescriptionLeadLine(baseTitle, weightGramsNumber, sizeCmNumber);
   const description = body?.text ? `${leadLine}\n\n${body.text}` : leadLine;
 
+  const shippingLabel = resolveShippingLabel({
+    weightGrams: weightGramsNumber,
+    sizeCm: sizeCmNumber,
+    realLengthCm: product.realLengthCm !== null ? Number(product.realLengthCm) : null,
+    realWidthCm: product.realWidthCm !== null ? Number(product.realWidthCm) : null,
+    realHeightCm: product.realHeightCm !== null ? Number(product.realHeightCm) : null,
+  });
+
   return {
     id: product.id,
     title: truncate(title, 150),
@@ -124,6 +195,7 @@ export function buildFeedItem(product: FeedProduct, siteUrl: string): FeedItem {
     productType,
     googleProductCategory: categoryMapping?.path ?? null,
     customLabel0: categorySlug,
+    shippingLabel,
   };
 }
 
@@ -154,6 +226,10 @@ function renderItemXml(item: FeedItem): string {
     ...(item.googleProductCategory ? [`    <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>`] : []),
     ...(item.productType ? [`    <g:product_type>${escapeXml(item.productType)}</g:product_type>`] : []),
     ...(item.customLabel0 ? [`    <g:custom_label_0>${escapeXml(item.customLabel0)}</g:custom_label_0>`] : []),
+    // shipping_label (feat/feed-shipping-label) — só emitido quando a peça
+    // não cabe na caixa M (ver resolveShippingLabel); peça de caixa M sai
+    // sem o campo, mantendo a tabela de frete atual do Merchant Center.
+    ...(item.shippingLabel ? [`    <g:shipping_label>${escapeXml(item.shippingLabel)}</g:shipping_label>`] : []),
     ...(item.weightKg !== null ? [`    <g:shipping_weight>${item.weightKg.toFixed(3)} kg</g:shipping_weight>`] : []),
     // product_length/product_weight (atributos do Google, confirmados na
     // especificação oficial — support.google.com/merchants/answer/11018531,
