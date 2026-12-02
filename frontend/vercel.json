@@ -6,17 +6,17 @@
     { "source": "/api/preview/og-image/:file", "destination": "https://cinzeleagema-production.up.railway.app/api/preview/og-image/:file" },
     {
       "source": "/",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare).*" }],
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare|Googlebot|Google-InspectionTool|Bingbot|Applebot|DuckDuckBot|YandexBot).*" }],
       "destination": "https://cinzeleagema-production.up.railway.app/api/preview"
     },
     {
       "source": "/catalogo",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare).*" }],
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare|Googlebot|Google-InspectionTool|Bingbot|Applebot|DuckDuckBot|YandexBot).*" }],
       "destination": "https://cinzeleagema-production.up.railway.app/api/preview/catalogo"
     },
     {
       "source": "/catalogo/:slugComId",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare).*" }],
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|whatsapp|LinkedInBot|Slackbot|TelegramBot|Discordbot|redditbot|Pinterest|SkypeUriPreview|vkShare|Googlebot|Google-InspectionTool|Bingbot|Applebot|DuckDuckBot|YandexBot).*" }],
       "destination": "https://cinzeleagema-production.up.railway.app/api/preview/catalogo/:slugComId"
     },
     { "source": "/(.*)", "destination": "/index.html" }
