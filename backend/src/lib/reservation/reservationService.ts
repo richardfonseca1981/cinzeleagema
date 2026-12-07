@@ -127,6 +127,16 @@ export async function reservePiece(productId: string, orderId: string, now: Date
   });
 }
 
+// Checagem somente leitura (sem transação — não muda nada), usada por
+// lib/payment/paymentService.ts (feat/pagamento-interface, PR 3) para exigir
+// reserva válida antes de cobrar uma peça.
+export async function hasActiveReservation(productId: string, orderId: string, now: Date = new Date()): Promise<boolean> {
+  const found = await prisma.reservation.findFirst({
+    where: { productId, orderId, status: "ACTIVE", expiresAt: { gt: now } },
+  });
+  return Boolean(found);
+}
+
 // ACTIVE -> RELEASED. Idempotente (RELEASED continua RELEASED, sem erro) e
 // nunca mexe numa reserva CONSUMED (uma reserva já consumida significa que
 // o pedido seguiu adiante — "soltar" ela de volta não faz sentido e seria
