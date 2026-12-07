@@ -143,6 +143,10 @@ model Product {
 
   images ProductImage[]
 
+  // Reservas de concorrência (feat/pagamento-modelo, ver model Reservation)
+  // — nenhuma rota usa ainda, só o modelo.
+  reservations Reservation[]
+
   // Posição definida pelo admin (menor = aparece primeiro no site e no
   // Excel). Não é única: lacunas e empates são tolerados; o desempate é
   // sempre por id. Peça nova entra no topo (min - 1).
@@ -237,6 +241,27 @@ model ShippingRate {
   @@index([zoneId])
 }
 
+// Máquina de estados do pedido (feat/pagamento-modelo, ver
+// lib/orderStatus.ts e CONTEXT.md "Pagamento – modelo"). Pedidos gravados
+// antes desta migration tinham status="iniciado" (texto livre) — a migration
+// remapeia esses registros para "criado" (mesmo significado: chegou no
+// backend, sem pagamento ainda) ao trocar a coluna para este enum; nenhuma
+// linha existente é apagada ou perdida.
+//
+// Transições válidas descritas em lib/orderStatus.ts (módulo puro, sem
+// depender do Prisma) — este PR só cria o enum e o módulo, NINGUÉM ainda
+// chama assertTransition/grava um status diferente de "criado" em produção.
+enum OrderStatus {
+  criado
+  aguardando_pagamento
+  pago
+  enviado
+  entregue
+  expirado
+  cancelado
+  reembolsado
+}
+
 // Registro do pedido iniciado no checkout público (POST /api/orders, ver
 // routes/order.routes.ts e CONTEXT.md "FluxioDesk removido"/"Registro de
 // pedidos"). Sem pagamento nem confirmação própria no site — o comprador
@@ -267,9 +292,134 @@ model Order {
   // existe para não precisar de migration no dia em que houver outro canal.
   channel String @default("whatsapp")
 
-  // "iniciado" = chegou no backend; sem confirmação própria do comprador
-  // ainda (não há tela/webhook que avance esse status hoje).
-  status String @default("iniciado")
+  status OrderStatus @default(criado)
+
+  // Campos nullable para o checkout de pagamento (feat/pagamento-modelo) —
+  // NADA disso é exigido ainda: o fluxo WhatsApp continua só com
+  // customerName/customerPhone. Sem uso em nenhuma rota neste PR (só o
+  // modelo). `country` tem default "BR" porque o pagamento online (quando
+  // existir) só vale para o Brasil (frete internacional continua "a
+  // combinar" pelo WhatsApp, ver CONTEXT.md).
+  email         String?
+  document      String? // CPF ou CNPJ do comprador, sem máscara definida ainda
+  postalCode    String?
+  street        String?
+  addressNumber String?
+  complement    String?
+  neighborhood  String?
+  city          String?
+  state         String? // UF, 2 letras
+  country       String  @default("BR")
+
+  payments     Payment[]
+  reservations Reservation[]
 
   @@index([createdAt])
+}
+
+enum PaymentMethod {
+  PIX
+}
+
+enum PaymentStatus {
+  pending
+  approved
+  rejected
+  expired
+  refunded
+  cancelled
+}
+
+// Cobrança de um pedido junto a um provedor de pagamento (feat/pagamento-modelo).
+// Nenhuma rota usa esta tabela ainda — só o modelo, para o PR do
+// provedor/webhook ler e escrever depois. `amount` é SEMPRE recalculado no
+// servidor a partir do `Product.price`/frete real no momento da criação da
+// cobrança — nunca aceito como veio do navegador (ver CONTEXT.md "Pagamento
+// – modelo" para o raciocínio completo). Index único em
+// (provider, providerPaymentId) garante idempotência: o mesmo pagamento no
+// provedor nunca gera duas linhas aqui, mesmo que o webhook chegue
+// duplicado — `providerPaymentId` nulo (cobrança ainda não confirmada pelo
+// provedor) não conflita entre si (Postgres trata NULL como distinto em
+// unique constraints).
+//
+// NÃO guarda o payload bruto do webhook (pode conter dado pessoal do
+// comprador formatado pelo provedor) — decisão deste PR; se precisar
+// reprocessar/depurar um evento no futuro, isso entra num PR próprio com uma
+// política de retenção explícita, não aqui.
+model Payment {
+  id    String @id @default(cuid())
+  order Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  orderId String
+
+  // Nome do provedor ("mercadopago", "fake" no adaptador de teste etc.) —
+  // string livre de propósito, não enum: o provedor final ainda não foi
+  // escolhido (ver investigação de pagamento), e travar num enum aqui
+  // forçaria uma migration só para adicionar um provedor novo.
+  provider String
+
+  // Id da cobrança no provedor — nulo até o provedor confirmar/criar a
+  // cobrança (ex.: antes da primeira resposta da API do provedor).
+  providerPaymentId String?
+
+  method PaymentMethod @default(PIX)
+  status PaymentStatus @default(pending)
+
+  // Mesma convenção de dinheiro do resto do projeto (Decimal 10,2 — ver
+  // Product.price/Order.totalEstimate), nunca centavos Int.
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("BRL")
+
+  // Dados do Pix (copia-e-cola e QR) — nulos até o provedor gerar a cobrança.
+  pixCopyPaste String?
+  pixQrCode    String? // texto ou base64 da imagem do QR, conforme o provedor
+
+  expiresAt DateTime?
+  paidAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerPaymentId])
+  @@index([orderId])
+  @@index([status])
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+// Trava de concorrência para peça única (feat/pagamento-modelo) — garante
+// que duas pessoas não possam reservar a mesma peça ao mesmo tempo enquanto
+// uma delas paga. `product`/`order` são FK reais de propósito (diferente do
+// snapshot em `Order.items`): uma Reservation é estado ATIVO sobre uma peça
+// que ainda existe, não um registro histórico — se a peça for apagada, a
+// reserva perde sentido (`onDelete: Cascade`); se o pedido for apagado
+// (nunca acontece hoje, mas por segurança), idem.
+//
+// A garantia de "só uma reserva ACTIVE por peça" não dá pra expressar no
+// Prisma (sem suporte a índice único PARCIAL) — por isso o índice único de
+// verdade é criado via SQL bruto na migration (ver
+// migration.sql, comentário "índice único parcial"), não aqui no schema.
+// Nenhuma rota usa esta tabela ainda — só o modelo.
+model Reservation {
+  id String @id @default(cuid())
+
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId String
+
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId String
+
+  status    ReservationStatus @default(ACTIVE)
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+  @@index([orderId])
+  @@index([expiresAt])
 }
