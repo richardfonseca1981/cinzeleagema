@@ -15,7 +15,7 @@ const CONTACT_EMAIL = import.meta.env.VITE_CONTACT_EMAIL;
 
 // Data fixa do último texto publicado — atualizar manualmente sempre que o
 // conteúdo desta página mudar de fato (não é a data do build).
-const UPDATED_AT = "2026-11-26";
+const UPDATED_AT = "2026-12-07";
 
 export function Privacy() {
   const { t, i18n } = useTranslation();

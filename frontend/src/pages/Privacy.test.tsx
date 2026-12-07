@@ -18,7 +18,7 @@ function escapeRegExp(value: string): string {
 }
 
 function expectedUpdatedAt(locale: string): string {
-  return new Intl.DateTimeFormat(locale).format(new Date(2026, 10, 26));
+  return new Intl.DateTimeFormat(locale).format(new Date(2026, 11, 7));
 }
 
 function renderPrivacy() {
