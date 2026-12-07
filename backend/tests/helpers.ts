@@ -3,6 +3,11 @@ import { prisma } from "../src/lib/prisma";
 import { env } from "../src/lib/env";
 
 export async function cleanDatabase() {
+  // Payment tem onDelete: Restrict para Order — precisa sair antes.
+  // Reservation é Cascade (Order e Product), mas apagamos explícito aqui
+  // também, pela mesma razão de clareza/ordem do resto desta função.
+  await prisma.payment.deleteMany();
+  await prisma.reservation.deleteMany();
   await prisma.order.deleteMany();
   await prisma.shippingRate.deleteMany();
   await prisma.shippingZone.deleteMany();

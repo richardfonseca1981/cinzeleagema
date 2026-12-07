@@ -49,7 +49,10 @@ describe("Order routes", () => {
     expect(saved?.items).toEqual(validPayload.items);
     expect(Number(saved?.totalEstimate)).toBe(validPayload.totalEstimate);
     expect(saved?.channel).toBe("whatsapp");
-    expect(saved?.status).toBe("iniciado");
+    // "criado" (antigo "iniciado", texto livre) — feat/pagamento-modelo trocou
+    // Order.status para o enum OrderStatus; mesmo significado, nomenclatura
+    // nova. Fluxo do WhatsApp continua idêntico (nenhuma rota grava outro valor).
+    expect(saved?.status).toBe("criado");
     expect(saved?.shippingInsurance).toBeNull();
   });
 
