@@ -14,8 +14,30 @@ import * as r2 from "../src/lib/r2";
 import { cleanDatabase } from "./helpers";
 import { buildPublicSlug } from "../src/lib/publicSlug";
 import { env } from "../src/lib/env";
+import { __resetProductionShellCacheForTests } from "../src/lib/seo/spaShell";
 
 const mockedGetObject = vi.mocked(r2.getObject);
+
+const GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+
+const PRODUCTION_SHELL = `<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <title>Cinzel e a Gema — Pedras Preciosas</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/assets/index-aBc123.js"></script>
+  </body>
+</html>
+`;
+
+function mockShellFetch() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => PRODUCTION_SHELL } as unknown as Response)
+  );
+}
 
 async function makePortraitPhoto(): Promise<Buffer> {
   return sharp({ create: { width: 1080, height: 1920, channels: 3, background: { r: 120, g: 60, b: 180 } } })
@@ -35,6 +57,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   mockedGetObject.mockReset();
+  vi.unstubAllGlobals();
+  __resetProductionShellCacheForTests();
 });
 
 afterAll(async () => {
@@ -120,6 +144,86 @@ describe("GET /api/preview/catalogo/:slugComId", () => {
   it("sufixo sem nenhuma peça correspondente devolve 404", async () => {
     const res = await request(app).get("/api/preview/catalogo/peca-inexistente-ffffff");
     expect(res.status).toBe(404);
+  });
+
+  it("slug não-canônico (link antigo por id, ou peça renomeada): 301 para a URL canônica", async () => {
+    const product = await prisma.product.create({
+      data: { name: "Drusa de Ametista", slug: "drusa-de-ametista-3", price: 610, categoryId },
+    });
+    const canonicalSlug = buildPublicSlug(product.name, product.id);
+
+    // Mesmo sufixo do id, nome errado de propósito (simula link antigo pelo
+    // cuid puro OU peça renomeada depois do link já compartilhado) — ver
+    // ProductDetail.tsx (mesma condição client-side, agora também no backend).
+    const res = await request(app).get(`/api/preview/catalogo/nome-errado-${canonicalSlug.split("-").pop()}`);
+
+    expect(res.status).toBe(301);
+    expect(res.headers.location).toBe(`${env.PUBLIC_SITE_URL}/catalogo/${canonicalSlug}`);
+  });
+
+  describe("robô de busca (Googlebot e equivalentes)", () => {
+    it("peça disponível: <head> com canonical/title da própria peça, injetado no corpo real da SPA", async () => {
+      mockShellFetch();
+      const product = await prisma.product.create({
+        data: { name: "Topázio Imperial", slug: "topazio-imperial", price: 1200, categoryId, weightGrams: 500, sizeCm: 5 },
+      });
+      const slug = buildPublicSlug(product.name, product.id);
+
+      const res = await request(app).get(`/api/preview/catalogo/${slug}`).set("User-Agent", GOOGLEBOT_UA);
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain(`<title>Topázio Imperial — Cinzel e a Gema</title>`);
+      expect(res.text).toContain(`<link rel="canonical" href="${env.PUBLIC_SITE_URL}/catalogo/${slug}" />`);
+      expect(res.text).toContain('<div id="root"></div>');
+      expect(res.text).toContain('<script type="module" src="/assets/index-aBc123.js"></script>');
+      expect(res.text).not.toContain("Pedras Preciosas</title>");
+    });
+
+    it("peça indisponível (inativa): mantém o HTML mínimo com noindex, sem o corpo da SPA", async () => {
+      // Fetch stubado para FALHAR se for chamado: a branch de peça indisponível
+      // nunca deve buscar o shell de produção (getProductionShell), mesmo para
+      // robô de busca — se chamasse, este teste falharia em vez de bater na rede.
+      const fetchMock = vi.fn().mockRejectedValue(new Error("getProductionShell não deveria ser chamado aqui"));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const product = await prisma.product.create({
+        data: { name: "Peça Vendida Bot Busca", slug: "peca-vendida-bot-busca", price: 610, categoryId, active: false },
+      });
+      const slug = buildPublicSlug(product.name, product.id);
+
+      const res = await request(app).get(`/api/preview/catalogo/${slug}`).set("User-Agent", GOOGLEBOT_UA);
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('<meta name="robots" content="noindex, follow" />');
+      expect(res.text).not.toContain('<div id="root">');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("slug não-canônico também recebe 301 (mesmo comportamento de qualquer bot)", async () => {
+      const product = await prisma.product.create({
+        data: { name: "Esmeralda Lapidada", slug: "esmeralda-lapidada", price: 900, categoryId },
+      });
+      const canonicalSlug = buildPublicSlug(product.name, product.id);
+
+      const res = await request(app)
+        .get(`/api/preview/catalogo/nome-errado-${canonicalSlug.split("-").pop()}`)
+        .set("User-Agent", GOOGLEBOT_UA);
+
+      expect(res.status).toBe(301);
+      expect(res.headers.location).toBe(`${env.PUBLIC_SITE_URL}/catalogo/${canonicalSlug}`);
+    });
+  });
+
+  it("cabeçalhos: Cache-Control de borda e Vary: User-Agent em toda resposta", async () => {
+    const product = await prisma.product.create({
+      data: { name: "Drusa de Ametista", slug: "drusa-de-ametista-4", price: 610, categoryId },
+    });
+    const slug = buildPublicSlug(product.name, product.id);
+
+    const res = await request(app).get(`/api/preview/catalogo/${slug}`);
+
+    expect(res.headers["cache-control"]).toBe("public, s-maxage=600, stale-while-revalidate=86400");
+    expect(res.headers["vary"]).toBe("User-Agent");
   });
 });
 

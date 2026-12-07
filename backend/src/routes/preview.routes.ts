@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../utils/asyncHandler";
 import { env } from "../lib/env";
@@ -18,16 +18,34 @@ import {
   buildWebsiteJsonLd,
   formatWeightSizePt,
   renderPreviewHtml,
+  renderSearchBotHtml,
 } from "../lib/seo/meta";
 import { renderProductOgImage } from "../lib/seo/ogImage";
+import { isSearchEngineBot } from "../lib/seo/botUserAgent";
+import { getProductionShell } from "../lib/seo/spaShell";
 
-// HTML mínimo servido SÓ aos crawlers de prévia social (facebookexternalhit,
-// Twitterbot, WhatsApp etc.) via rewrite condicionado por User-Agent no
-// `vercel.json` — o Googlebot nunca passa por aqui (ver lib/seo/meta.ts). Sem
-// view engine: o HTML é só metatags, montado por renderPreviewHtml.
+// HTML servido SÓ a User-Agents de bot, via rewrite condicionado por
+// User-Agent no `vercel.json` (nunca visto por um navegador comum — ver
+// lib/seo/botUserAgent.ts). Dois ramos a partir daqui: crawler de prévia
+// social (WhatsApp, Twitterbot, facebookexternalhit etc.) recebe o HTML
+// mínimo de sempre (renderPreviewHtml, corpo vazio); robô de busca
+// (Googlebot e equivalentes) recebe o mesmo <head> injetado no corpo real da
+// SPA (renderSearchBotHtml + spaShell.ts) — ver lib/seo/meta.ts.
 export const previewRouter = Router();
 
 const PREVIEW_CACHE_CONTROL = "public, s-maxage=600, stale-while-revalidate=86400";
+
+// "Vary: User-Agent" garante que um CDN/proxy intermediário nunca sirva esta
+// resposta (pensada para bot) a um navegador comum a partir do mesmo cache —
+// o rewrite do vercel.json já varia a resposta por essa mesma condição no
+// edge da Vercel, mas a resposta do backend declara isso explicitamente para
+// qualquer camada de cache entre os dois (ou um `curl` manual testando a
+// rota direto). Cache-Control já existia (s-maxage=600/swr=86400) desde a
+// Rodada 2 — mesmo valor mantido, só com o Vary adicionado.
+function setPreviewHeaders(res: Response): void {
+  res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+  res.set("Vary", "User-Agent");
+}
 
 const PRODUCT_INCLUDE = { images: { orderBy: { position: "asc" as const } }, category: true };
 
@@ -36,7 +54,7 @@ previewRouter.get(
   asyncHandler(async (_req, res) => {
     const meta = buildHomeMeta(env.PUBLIC_SITE_URL);
     const html = renderPreviewHtml(meta, [buildOrganizationJsonLd(env.PUBLIC_SITE_URL), buildWebsiteJsonLd(env.PUBLIC_SITE_URL)]);
-    res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+    setPreviewHeaders(res);
     res.type("html").send(html);
   })
 );
@@ -50,7 +68,7 @@ previewRouter.get(
       { name: "Catálogo", url: meta.url },
     ]);
     const html = renderPreviewHtml(meta, [breadcrumb]);
-    res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+    setPreviewHeaders(res);
     res.type("html").send(html);
   })
 );
@@ -69,17 +87,35 @@ previewRouter.get(
 
     if (!product) {
       res.status(404);
-      res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+      setPreviewHeaders(res);
       res.type("html").send(renderPreviewHtml(buildUnavailableProductMeta(env.PUBLIC_SITE_URL, req.params.slugComId)));
       return;
     }
 
     const canonicalSlug = buildPublicSlug(product.name, product.id);
+
+    // Slug da URL diferente do canônico atual (link antigo por cuid puro, ou
+    // peça renomeada depois do link ser compartilhado/indexado) — 301 de
+    // verdade para o bot consolidar na URL certa, em vez de depender do
+    // `navigate(..., { replace: true })` client-side da SPA (ProductDetail.tsx),
+    // que um bot não segue como sinal de redirecionamento (ver CONTEXT.md
+    // "SEO — Googlebot sem corpo canônico": é um dos fatores que levava o
+    // Google a escolher uma canônica arbitrária entre URLs da mesma peça).
+    if (req.params.slugComId.toLowerCase() !== canonicalSlug) {
+      setPreviewHeaders(res);
+      res.redirect(301, `${env.PUBLIC_SITE_URL}/catalogo/${canonicalSlug}`);
+      return;
+    }
+
     const available = isEligibleForSitemap(product);
 
     if (!available) {
+      // Peça indisponível/inelegível: mantém o HTML mínimo de sempre com
+      // noindex, para QUALQUER User-Agent (bot de prévia social ou robô de
+      // busca) — não ganha o corpo real da SPA, só a peça disponível abaixo
+      // ganha esse tratamento.
       const meta = buildUnavailableProductMeta(env.PUBLIC_SITE_URL, canonicalSlug);
-      res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+      setPreviewHeaders(res);
       res.type("html").send(renderPreviewHtml(meta));
       return;
     }
@@ -113,7 +149,19 @@ previewRouter.get(
       );
     }
 
-    res.set("Cache-Control", PREVIEW_CACHE_CONTROL);
+    setPreviewHeaders(res);
+
+    // Robô de busca (Googlebot e equivalentes, ver botUserAgent.ts): o mesmo
+    // <head> acima, injetado no corpo real da SPA (lib/seo/spaShell.ts) —
+    // ele executa JS, então passa a receber tudo que precisa já na primeira
+    // resposta. Crawler de prévia social (WhatsApp/Twitter/etc., não executa
+    // JS) mantém o HTML mínimo de sempre, sem mudança.
+    if (isSearchEngineBot(req.headers["user-agent"])) {
+      const shell = await getProductionShell();
+      res.type("html").send(renderSearchBotHtml(meta, jsonLd, shell));
+      return;
+    }
+
     res.type("html").send(renderPreviewHtml(meta, jsonLd));
   })
 );

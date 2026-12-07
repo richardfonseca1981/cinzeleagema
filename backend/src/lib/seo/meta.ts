@@ -1,11 +1,22 @@
-// Metatags (Open Graph/Twitter) e JSON-LD servidos ao HTML mínimo de
-// `routes/preview.routes.ts` — a página que os crawlers de prévia social
-// (WhatsApp, facebookexternalhit, Twitterbot etc., ver vercel.json) recebem
-// no lugar da SPA. O Googlebot NÃO passa por aqui: o mesmo JSON-LD é
-// montado de novo no FRONTEND (frontend/src/lib/jsonLd.ts, duplicação
-// intencional — mesma convenção já usada em lib/publicSlug.ts/productSlug.ts)
-// e injetado via Seo.tsx, porque o Google executa JS e a SPA é a fonte real.
+// Metatags (Open Graph/Twitter) e JSON-LD servidos pelo HTML de
+// `routes/preview.routes.ts` — a página que User-Agents de bot (ver
+// vercel.json) recebem no lugar da SPA normal. Dois ramos a partir do mesmo
+// <head> (buildHeadMarkup): crawler de prévia social (WhatsApp,
+// facebookexternalhit, Twitterbot etc., não executa JS) continua recebendo
+// corpo vazio via renderPreviewHtml; robô de busca (Googlebot e equivalentes,
+// ver botUserAgent.ts) passa a receber o <head> já correto por peça
+// (title/description/canonical) injetado no corpo real da SPA via
+// renderSearchBotHtml — revisão da premissa anterior ("o Googlebot nunca
+// passa por aqui, o Google executa JS e a SPA é a fonte real"): essa
+// premissa assumia que JS resolveria o SEO, mas o HTML cru idêntico entre
+// peças fazia o Google escolher uma canônica arbitrária antes de renderizar
+// (ver CONTEXT.md "SEO — Googlebot sem corpo canônico"). O mesmo JSON-LD
+// continua também montado no FRONTEND (frontend/src/lib/jsonLd.ts,
+// duplicação intencional — mesma convenção de lib/publicSlug.ts/productSlug.ts)
+// e injetado via Seo.tsx, para quem chega direto na SPA (humano e qualquer
+// bot que não bata no rewrite condicional do vercel.json).
 import { OG_IMAGE_WIDTH, OG_IMAGE_HEIGHT } from "./ogImage";
+import { injectHeadIntoShell } from "./spaShell";
 
 export const SITE_NAME = "Cinzel e a Gema";
 
@@ -232,15 +243,16 @@ export function buildProductJsonLd(input: ProductJsonLdInput) {
   };
 }
 
-export function renderPreviewHtml(meta: MetaTags, jsonLd: unknown[] = []): string {
+// Conteúdo interno de <head>...</head> (sem as tags de abertura/fechamento),
+// compartilhado por renderPreviewHtml (crawler de prévia social, corpo vazio)
+// e renderSearchBotHtml (robô de busca, corpo real da SPA via spaShell.ts) —
+// mesmo <head> nos dois casos, só o <body> em volta muda.
+export function buildHeadMarkup(meta: MetaTags, jsonLd: unknown[] = []): string {
   const jsonLdScripts = jsonLd
     .map((entry) => `    <script type="application/ld+json">${serializeJsonLd(entry)}</script>`)
     .join("\n");
 
-  return `<!doctype html>
-<html lang="pt-BR">
-  <head>
-    <meta charset="UTF-8" />
+  return `    <meta charset="UTF-8" />
     <title>${escapeHtml(meta.title)}</title>
     <meta name="description" content="${escapeHtml(meta.description)}" />
     <link rel="canonical" href="${escapeHtml(meta.url)}" />
@@ -260,9 +272,24 @@ ${meta.noindex ? '    <meta name="robots" content="noindex, follow" />\n' : ""} 
     <meta name="twitter:title" content="${escapeHtml(meta.title)}" />
     <meta name="twitter:description" content="${escapeHtml(meta.description)}" />
     <meta name="twitter:image" content="${escapeHtml(meta.image)}" />
-${jsonLdScripts}
+${jsonLdScripts}`;
+}
+
+export function renderPreviewHtml(meta: MetaTags, jsonLd: unknown[] = []): string {
+  return `<!doctype html>
+<html lang="pt-BR">
+  <head>
+${buildHeadMarkup(meta, jsonLd)}
   </head>
   <body></body>
 </html>
 `;
+}
+
+// Mesmo <head> de renderPreviewHtml, mas injetado no HTML real do build do
+// frontend (ver lib/seo/spaShell.ts) — corpo com <div id="root"> e os
+// scripts/assets com hash do deploy atual, para o robô de busca executar a
+// SPA normalmente a partir de um <head> já correto na primeira resposta.
+export function renderSearchBotHtml(meta: MetaTags, jsonLd: unknown[], shellHtml: string): string {
+  return injectHeadIntoShell(shellHtml, buildHeadMarkup(meta, jsonLd));
 }
