@@ -311,6 +311,22 @@ model Order {
   state         String? // UF, 2 letras
   country       String  @default("BR")
 
+  // Frete e seguro CONGELADOS no momento do cálculo (feat/pagamento-frete-
+  // pedido, ver lib/payment/orderTotals.ts e CONTEXT.md "Pagamento – total
+  // do pedido"). Tudo nullable: pedidos gravados antes desta migration (e o
+  // fluxo atual do WhatsApp, que não chama computeOrderTotals) continuam
+  // válidos com esses campos nulos. `itemsTotal`/`totalAmount` são SEMPRE
+  // recalculados no servidor a partir do Product.price atual + da cotação
+  // de frete — nunca aceitos do navegador.
+  shippingCost         Decimal?  @db.Decimal(10, 2) // frete puro, sem seguro
+  insuranceCost        Decimal?  @db.Decimal(10, 2) // 0 quando recusado/não aplicável
+  shippingService      String? // ex.: "PAC", "SEDEX" — serviço da opção escolhida na cotação
+  shippingDeadlineDays Int? // prazo (dias) da opção escolhida, quando a cotação informa
+  shippingPostalCode   String? // CEP de destino usado NESTA cotação (cópia congelada de `postalCode`)
+  shippingQuotedAt     DateTime? // quando computeOrderTotals calculou/congelou estes valores pela última vez
+  itemsTotal           Decimal?  @db.Decimal(10, 2) // soma de Product.price atual × quantidade
+  totalAmount          Decimal?  @db.Decimal(10, 2) // itemsTotal + shippingCost + insuranceCost — valor cobrado no Pix
+
   payments     Payment[]
   reservations Reservation[]
 
@@ -346,6 +362,15 @@ enum PaymentStatus {
 // comprador formatado pelo provedor) — decisão deste PR; se precisar
 // reprocessar/depurar um evento no futuro, isso entra num PR próprio com uma
 // política de retenção explícita, não aqui.
+//
+// feat/pagamento-frete-pedido: índice único PARCIAL em (orderId) WHERE
+// status = 'pending' — garante no banco que um pedido nunca tem mais de uma
+// cobrança PENDENTE ao mesmo tempo (uma vez aprovada/rejeitada/expirada, uma
+// cobrança nova pode ser criada — por isso não é um `@@unique([orderId])`
+// comum, que travaria para sempre no primeiro Payment). Igual à Reservation
+// do PR 1: o Prisma não suporta índice único condicional no schema.prisma,
+// então o índice é criado via SQL bruto direto na migration (ver o arquivo
+// de migration, comentário "índice único parcial").
 model Payment {
   id    String @id @default(cuid())
   order Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)

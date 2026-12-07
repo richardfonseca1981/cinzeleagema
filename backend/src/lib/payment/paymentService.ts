@@ -5,63 +5,17 @@ import { assertTransition } from "../orderStatus";
 import { hasActiveReservation } from "../reservation/reservationService";
 import { getPaymentProvider } from "./providerFactory";
 import { canApplyPaymentStatus } from "./paymentStatus";
-import { ChargeCreationError, MissingReservationError, OrderNotFoundError, PaymentNotFoundError } from "./errors";
+import { computeOrderTotals, isShippingQuoteFresh, parseOrderItems } from "./orderTotals";
+import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError } from "./errors";
 import type { NormalizedWebhookEvent } from "./types";
 
-// Serviço de pagamento SEM HTTP (feat/pagamento-interface, PR 3 do
-// pagamento — ver CONTEXT.md "Pagamento – interface e provedor fake").
-// Nenhuma rota chama isto ainda; é só a lógica que uma rota de checkout e um
+// Serviço de pagamento SEM HTTP (feat/pagamento-interface, PR 3, e
+// feat/pagamento-frete-pedido, PR 4, do pagamento — ver CONTEXT.md). Nenhuma
+// rota chama isto ainda; é só a lógica que uma rota de checkout e um
 // endpoint de webhook vão usar depois.
 
-interface OrderItemSnapshot {
-  productId: string;
-  name: string;
-  quantity: number;
-  unitPrice: number;
-}
-
-// `Order.items` é Json solto (snapshot gravado em order.routes.ts, confiado
-// ao cliente — ver investigação de pagamento). Aqui validamos só a FORMA
-// (nunca o unitPrice, que é ignorado de propósito: ver recalculateAmount).
-function parseOrderItems(raw: Prisma.JsonValue): OrderItemSnapshot[] {
-  if (!Array.isArray(raw)) throw new Error("Order.items não é um array — dado corrompido");
-  return raw.map((entry) => {
-    if (
-      typeof entry !== "object" ||
-      entry === null ||
-      typeof (entry as Record<string, unknown>).productId !== "string" ||
-      typeof (entry as Record<string, unknown>).quantity !== "number"
-    ) {
-      throw new Error("Order.items tem um item em formato inesperado — dado corrompido");
-    }
-    const e = entry as Record<string, unknown>;
-    return { productId: e.productId as string, name: String(e.name ?? ""), quantity: e.quantity as number, unitPrice: Number(e.unitPrice ?? 0) };
-  });
-}
-
-// Recalcula o valor a cobrar a partir do PREÇO ATUAL do produto no banco —
-// NUNCA de item.unitPrice (snapshot gravado a partir do que o cliente mandou
-// em POST /api/orders, sem validação servidor — ver investigação de
-// pagamento) nem de Order.totalEstimate (mesma origem não confiável). Só
-// itens — frete/seguro ainda não têm um campo congelado e confiável em Order
-// (pendência já registrada no PR 1), por isso NÃO entram no valor cobrado
-// aqui; ver CONTEXT.md "Pagamento – interface e provedor fake".
-async function recalculateAmount(items: OrderItemSnapshot[]): Promise<Prisma.Decimal> {
-  const products = await prisma.product.findMany({
-    where: { id: { in: items.map((i) => i.productId) } },
-    select: { id: true, price: true },
-  });
-  const priceById = new Map(products.map((p) => [p.id, p.price]));
-
-  let total = new Prisma.Decimal(0);
-  for (const item of items) {
-    const price = priceById.get(item.productId);
-    if (price === null || price === undefined) {
-      throw new ChargeCreationError(item.productId, new Error(`Produto ${item.productId} não existe ou não tem preço real cadastrado`));
-    }
-    total = total.plus(price.times(item.quantity));
-  }
-  return total;
+function isUniqueConstraintViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
 // Cria (ou devolve, se já existir) o Payment PENDING de um pedido e a
@@ -101,12 +55,38 @@ export async function createPixPayment(orderId: string, now: Date = new Date()):
   });
   const chargeExpiresAt = reservations.reduce((min, r) => (r.expiresAt < min ? r.expiresAt : min), reservations[0].expiresAt);
 
-  const amount = await recalculateAmount(items);
+  // Total congelado (itens + frete + seguro, feat/pagamento-frete-pedido) —
+  // recalcula só se estiver velho (TTL de lib/payment/orderTotals.ts) ou se
+  // este pedido nunca teve um total congelado ainda. NUNCA cobra
+  // Order.totalEstimate (o que o cliente mandou em POST /api/orders).
+  let current = order;
+  if (!isShippingQuoteFresh(current, now)) {
+    await computeOrderTotals(orderId, now);
+    current = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+  }
+  // Garantido não-nulo: computeOrderTotals sempre grava totalAmount junto
+  // com shippingQuotedAt — se um está preenchido, o outro está também.
+  const amount = current.totalAmount as Prisma.Decimal;
+
   const provider = getPaymentProvider();
 
-  const payment = await prisma.payment.create({
-    data: { orderId, provider: provider.name, status: "pending", amount, method: "PIX" },
-  });
+  let payment: Payment;
+  try {
+    payment = await prisma.payment.create({
+      data: { orderId, provider: provider.name, status: "pending", amount, method: "PIX" },
+    });
+  } catch (err) {
+    // Corrida: duas chamadas concorrentes para o MESMO pedido — o índice
+    // único parcial (orderId) WHERE status='pending' (ver migration) deixa só
+    // uma passar. A perdedora nunca vê o erro cru do Postgres/Prisma: busca
+    // o Payment pending que a vencedora acabou de criar e devolve ele —
+    // idêntico ao caminho idempotente do início desta função.
+    if (isUniqueConstraintViolation(err)) {
+      const existing = await prisma.payment.findFirst({ where: { orderId, status: "pending" } });
+      if (existing) return existing;
+    }
+    throw err;
+  }
 
   const charge = await provider.createCharge({
     orderId,

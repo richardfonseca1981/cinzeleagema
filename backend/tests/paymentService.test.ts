@@ -1,25 +1,75 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
-import type { OrderStatus } from "@prisma/client";
+import { Prisma, type OrderStatus } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
+import { env } from "../src/lib/env";
 import { cleanDatabase } from "./helpers";
+import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
+import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
 import { reservePiece } from "../src/lib/reservation/reservationService";
 import { applyPaymentEvent, createPixPayment } from "../src/lib/payment/paymentService";
 import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError } from "../src/lib/payment/errors";
 import { InvalidOrderTransitionError } from "../src/lib/orderStatus";
 import type { NormalizedWebhookEvent } from "../src/lib/payment/types";
 
+// Mesmo setup de tests/orderTotals.test.ts (duplicado de propósito — mesma
+// convenção já usada no projeto, ver tests/shipping.routes.test.ts e
+// tests/shippingFixedBox.routes.test.ts): createPixPayment agora chama
+// computeOrderTotals por baixo (feat/pagamento-frete-pedido), que precisa de
+// uma cotação de frete de verdade (mockada, nunca rede real).
+const originalShippingEnv = {
+  MELHOR_ENVIO_TOKEN: env.MELHOR_ENVIO_TOKEN,
+  MELHOR_ENVIO_USER_AGENT: env.MELHOR_ENVIO_USER_AGENT,
+  MELHOR_ENVIO_SANDBOX: env.MELHOR_ENVIO_SANDBOX,
+  SHIPPING_ORIGIN_CEP: env.SHIPPING_ORIGIN_CEP,
+};
+
+function configureMelhorEnvio() {
+  env.MELHOR_ENVIO_TOKEN = "test-token";
+  env.MELHOR_ENVIO_USER_AGENT = "Teste (teste@example.com)";
+  env.MELHOR_ENVIO_SANDBOX = true;
+  env.SHIPPING_ORIGIN_CEP = "01001000";
+}
+
+function mockExternalFetch(price = "35.70") {
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    if (url.includes("viacep.com.br")) {
+      return { ok: true, status: 200, json: async () => ({ localidade: "São Paulo", uf: "SP" }) } as Response;
+    }
+    if (url.includes("melhorenvio.com.br")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { id: 1, name: "PAC", price, custom_price: price, custom_delivery_range: { min: 8, max: 12 }, company: { name: "Correios" } },
+        ],
+      } as Response;
+    }
+    throw new Error(`fetch não esperado para ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
 beforeEach(async () => {
   await cleanDatabase();
+  __resetShippingQuoteCacheForTests();
+  __resetPostalCodeCacheForTests();
+  configureMelhorEnvio();
+  mockExternalFetch();
 });
 
 afterEach(async () => {
+  Object.assign(env, originalShippingEnv);
+  vi.unstubAllGlobals();
   await cleanDatabase();
 });
 
 afterAll(async () => {
   await prisma.$disconnect();
 });
+
+const SHIPPING_COST = 35.7; // mesmo valor fixo do mock acima, usado para prever os totais esperados nos testes
 
 async function makeProduct(price = 500) {
   return prisma.product.create({
@@ -34,6 +84,7 @@ async function makeOrder(productId: string, opts: { unitPrice?: number; status?:
       customerName: "Cliente Teste",
       customerPhone: "+5514999990000",
       email: "cliente@example.com",
+      postalCode: "01310100",
       items: [{ productId, name: "Peça de teste", quantity: 1, unitPrice }],
       totalEstimate: unitPrice,
       ...(opts.status ? { status: opts.status } : {}),
@@ -42,14 +93,14 @@ async function makeOrder(productId: string, opts: { unitPrice?: number; status?:
 }
 
 describe("createPixPayment", () => {
-  it("recalcula o valor a partir do Product.price ATUAL — nunca do unitPrice/totalEstimate do pedido", async () => {
+  it("recalcula o valor a partir do Product.price ATUAL + frete recalculado — nunca do unitPrice/totalEstimate do pedido", async () => {
     const product = await makeProduct(500); // preço real
     const order = await makeOrder(product.id, { unitPrice: 1 }); // pedido "mandou" R$1
     await reservePiece(product.id, order.id);
 
     const payment = await createPixPayment(order.id);
 
-    expect(Number(payment.amount)).toBe(500);
+    expect(Number(payment.amount)).toBeCloseTo(500 + SHIPPING_COST, 2);
   });
 
   it("Payment criado: provider=fake, method=PIX, status inicial preenchido pelo provedor, pix/providerPaymentId presentes", async () => {
@@ -66,6 +117,34 @@ describe("createPixPayment", () => {
     expect(payment.pixCopyPaste).toContain("FAKE");
     expect(payment.pixQrCode).not.toBeNull();
     expect(payment.expiresAt).not.toBeNull();
+  });
+
+  it("congela o frete no Order antes de cobrar (shippingQuotedAt definido)", async () => {
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    await reservePiece(product.id, order.id);
+
+    await createPixPayment(order.id);
+
+    const reloaded = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(reloaded.shippingQuotedAt).not.toBeNull();
+    expect(Number(reloaded.totalAmount)).toBeCloseTo(500 + SHIPPING_COST, 2);
+  });
+
+  it("frete já congelado e FRESCO não é recalculado de novo (não bate na rede outra vez)", async () => {
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    await reservePiece(product.id, order.id);
+
+    const fetchMock = mockExternalFetch();
+    await createPixPayment(order.id);
+    const callsAfterFirst = fetchMock.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // Segunda chamada de createPixPayment (idempotente, Payment já pending)
+    // nem chega a olhar o frete de novo — devolve o Payment existente.
+    await createPixPayment(order.id);
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
   });
 
   it("move o pedido de 'criado' para 'aguardando_pagamento'", async () => {
@@ -113,6 +192,44 @@ describe("createPixPayment", () => {
 
     expect(second.id).toBe(first.id);
     expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(1);
+  });
+
+  it("concorrência: duas chamadas simultâneas para o MESMO pedido — exatamente 1 Payment pending, sem erro cru", async () => {
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    await reservePiece(product.id, order.id);
+
+    const [a, b] = await Promise.all([createPixPayment(order.id), createPixPayment(order.id)]);
+
+    expect(a.id).toBe(b.id); // a perdedora da corrida devolveu o mesmo Payment da vencedora
+    expect(await prisma.payment.count({ where: { orderId: order.id, status: "pending" } })).toBe(1);
+  });
+});
+
+describe("Payment — índice único parcial (orderId) WHERE status = 'pending' (feat/pagamento-frete-pedido)", () => {
+  async function makeOrderDirect() {
+    return prisma.order.create({
+      data: { customerName: "Cliente Teste", customerPhone: "+5514999990000", items: [], totalEstimate: 100 },
+    });
+  }
+
+  it("duas linhas 'pending' para o mesmo orderId: a segunda falha (unique violation)", async () => {
+    const order = await makeOrderDirect();
+    await prisma.payment.create({ data: { orderId: order.id, provider: "fake", status: "pending", amount: 100 } });
+
+    await expect(
+      prisma.payment.create({ data: { orderId: order.id, provider: "fake", status: "pending", amount: 100 } })
+    ).rejects.toSatisfy((err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002");
+
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(1);
+  });
+
+  it("'pending' + 'approved' para o mesmo orderId coexistem sem erro (tentativa anterior já resolvida)", async () => {
+    const order = await makeOrderDirect();
+    await prisma.payment.create({ data: { orderId: order.id, provider: "fake", status: "approved", amount: 100 } });
+    await prisma.payment.create({ data: { orderId: order.id, provider: "fake", status: "pending", amount: 100 } });
+
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(2);
   });
 });
 
