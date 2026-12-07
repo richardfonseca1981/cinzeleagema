@@ -40,6 +40,7 @@ async function runOnce(now?: Date): Promise<void> {
 
 export function startReservationScheduler(): void {
   if (timer) return; // já rodando, não duplica
+  console.log("[reservation-scheduler] iniciado, a cada 60s");
   timer = setInterval(() => void runOnce(), INTERVAL_MS);
   timer.unref?.();
 }
