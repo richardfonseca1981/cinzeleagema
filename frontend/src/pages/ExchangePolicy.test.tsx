@@ -64,7 +64,7 @@ describe("ExchangePolicy", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Sem o seguro do envio (quando você marcou a ciência no fechamento do pedido): vale o aviso do checkout e dos Termos de Venda, de que a transportadora não ressarce o valor da peça."
+        "Sem o seguro do envio (quando você marcou a ciência no fechamento do pedido): vale o aviso do checkout e dos Termos de Venda, de que a transportadora não ressarcirá o valor da peça."
       )
     ).toBeInTheDocument();
     expect(
