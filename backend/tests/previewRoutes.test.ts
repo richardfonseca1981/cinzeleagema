@@ -172,11 +172,29 @@ describe("GET /api/preview/catalogo/:slugComId", () => {
       const res = await request(app).get(`/api/preview/catalogo/${slug}`).set("User-Agent", GOOGLEBOT_UA);
 
       expect(res.status).toBe(200);
+      expect(res.headers["x-spa-shell"]).toBe("live");
       expect(res.text).toContain(`<title>Topázio Imperial — Cinzel e a Gema</title>`);
       expect(res.text).toContain(`<link rel="canonical" href="${env.PUBLIC_SITE_URL}/catalogo/${slug}" />`);
       expect(res.text).toContain('<div id="root"></div>');
       expect(res.text).toContain('<script type="module" src="/assets/index-aBc123.js"></script>');
       expect(res.text).not.toContain("Pedras Preciosas</title>");
+    });
+
+    it("sem shell bom disponível (nem em cache): 503 com Retry-After para o robô, nunca a página sem conteúdo", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Vercel fora do ar")));
+
+      const product = await prisma.product.create({
+        data: { name: "Granada Facetada", slug: "granada-facetada", price: 450, categoryId, weightGrams: 300, sizeCm: 3 },
+      });
+      const slug = buildPublicSlug(product.name, product.id);
+
+      const res = await request(app).get(`/api/preview/catalogo/${slug}`).set("User-Agent", GOOGLEBOT_UA);
+
+      expect(res.status).toBe(503);
+      expect(res.headers["x-spa-shell"]).toBe("unavailable");
+      expect(res.headers["retry-after"]).toBeDefined();
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(res.text).not.toContain('<div id="root">');
     });
 
     it("peça indisponível (inativa): mantém o HTML mínimo com noindex, sem o corpo da SPA", async () => {

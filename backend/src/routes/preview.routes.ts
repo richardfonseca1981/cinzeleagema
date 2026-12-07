@@ -47,6 +47,12 @@ function setPreviewHeaders(res: Response): void {
   res.set("Vary", "User-Agent");
 }
 
+// Segundos de Retry-After na resposta 503 quando não há shell bom nem em
+// cache (ver lib/seo/spaShell.ts, status "unavailable") — curto de propósito:
+// a próxima tentativa do robô (ou a renovação em segundo plano já disparada
+// por getProductionShell) deve achar o cache recuperado rapidamente.
+const SHELL_UNAVAILABLE_RETRY_AFTER_SECONDS = 30;
+
 const PRODUCT_INCLUDE = { images: { orderBy: { position: "asc" as const } }, category: true };
 
 previewRouter.get(
@@ -149,8 +155,6 @@ previewRouter.get(
       );
     }
 
-    setPreviewHeaders(res);
-
     // Robô de busca (Googlebot e equivalentes, ver botUserAgent.ts): o mesmo
     // <head> acima, injetado no corpo real da SPA (lib/seo/spaShell.ts) —
     // ele executa JS, então passa a receber tudo que precisa já na primeira
@@ -158,10 +162,27 @@ previewRouter.get(
     // JS) mantém o HTML mínimo de sempre, sem mudança.
     if (isSearchEngineBot(req.headers["user-agent"])) {
       const shell = await getProductionShell();
-      res.type("html").send(renderSearchBotHtml(meta, jsonLd, shell));
+      res.set("X-Spa-Shell", shell.status);
+
+      // Nunca serve o corpo vazio/degradado a um robô de busca (ver
+      // CONTEXT.md "SPA shell — fallback degradado atingia o Googlebot"):
+      // sem shell bom nem em cache (nem fresco, nem dentro da retenção
+      // longa de 24h), responde 503 com Retry-After curto em vez de uma
+      // página sem <script>/<link> de asset — o robô tenta de novo depois,
+      // e não há risco de o Google indexar uma página vazia nesse meio-tempo.
+      if (shell.status === "unavailable") {
+        res.set("Cache-Control", "no-store");
+        res.set("Retry-After", String(SHELL_UNAVAILABLE_RETRY_AFTER_SECONDS));
+        res.status(503).type("html").send("<!doctype html><title>Temporariamente indisponível</title>");
+        return;
+      }
+
+      setPreviewHeaders(res);
+      res.type("html").send(renderSearchBotHtml(meta, jsonLd, shell.html));
       return;
     }
 
+    setPreviewHeaders(res);
     res.type("html").send(renderPreviewHtml(meta, jsonLd));
   })
 );
