@@ -167,11 +167,51 @@ export async function warmProductionShellCache(): Promise<void> {
   }
 }
 
-// Troca o conteúdo de <head>...</head> do shell pelo head já montado por
-// lib/seo/meta.ts (buildHeadMarkup), preservando o resto do documento
-// (lang, <body> com os scripts/assets reais do build) intacto.
-export function injectHeadIntoShell(shellHtml: string, headMarkup: string): string {
-  return shellHtml.replace(/<head>[\s\S]*?<\/head>/i, `<head>\n${headMarkup}\n  </head>`);
+// Mescla o <head> do shell real com o head de SEO gerado por peça
+// (lib/seo/meta.ts buildHeadMarkup) — NUNCA substitui o <head> inteiro (bug
+// corrigido em fix/search-bot-head-assets: a versão anterior descartava
+// tudo que não fosse SEO, inclusive o <script type="module">/<link
+// rel="stylesheet"> do bundle real, que no build do Vite ficam dentro do
+// próprio <head> — ver dist/index.html). Regra: todo elemento do <head> do
+// shell que NÃO for um dos elementos "de SEO" (title/description/canonical/
+// robots/og:*/twitter:*/JSON-LD) é preservado tal como está (meta charset,
+// viewport, favicon/manifest, theme-color, <script type="module">, <link
+// rel="stylesheet">, modulepreload, preload de fonte etc.); os elementos de
+// SEO do shell (title/description genéricos do index.html) são descartados
+// e substituídos pelos gerados para a peça — nunca os dois ao mesmo tempo
+// (sem duplicar title/canonical/description).
+const SEO_OWNED_ELEMENT_PATTERN =
+  /^<title\b|^<meta\b[^>]*\bname=["']description["']|^<meta\b[^>]*\bname=["']robots["']|^<link\b[^>]*\brel=["']canonical["']|^<meta\b[^>]*\bproperty=["']og:|^<meta\b[^>]*\bname=["']twitter:|^<script\b[^>]*\btype=["']application\/ld\+json["']/i;
+
+const CHARSET_ELEMENT_PATTERN = /^<meta\b[^>]*\bcharset=/i;
+
+// Tokeniza o conteúdo de um <head> (ou de um bloco de markup equivalente)
+// elemento por elemento — sem dependência de parser de HTML: o conteúdo de
+// <head> de um index.html do Vite é sempre uma sequência de elementos
+// "folha" (meta/link/base sem fechamento, ou title/script/style com
+// fechamento), nunca aninhados entre si. `[^>]*` já cobre atributos
+// multilinha (inclusive o estilo do frontend/index.html de dev, com
+// `name`/`content` em linhas separadas) porque só exclui o caractere `>`.
+function splitHeadElements(headInner: string): string[] {
+  const pattern = /<(?:meta|link|base)\b[^>]*>|<(title|script|style)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  return headInner.match(pattern) ?? [];
+}
+
+function extractHeadInner(html: string): string {
+  return html.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? "";
+}
+
+export function mergeHeadIntoShell(shellHtml: string, seoHeadMarkup: string): string {
+  const shellKeepers = splitHeadElements(extractHeadInner(shellHtml)).filter(
+    (element) => !SEO_OWNED_ELEMENT_PATTERN.test(element.trim())
+  );
+  // A própria `<meta charset>` gerada (buildHeadMarkup) nunca entra aqui —
+  // o shell real já tem a sua (sempre a primeira tag do <head> de um build
+  // do Vite); duplicar charset é inválido e desnecessário.
+  const seoElements = splitHeadElements(seoHeadMarkup).filter((element) => !CHARSET_ELEMENT_PATTERN.test(element.trim()));
+
+  const mergedHeadInner = [...shellKeepers, ...seoElements].map((element) => `    ${element.trim()}`).join("\n");
+  return shellHtml.replace(/<head>[\s\S]*?<\/head>/i, `<head>\n${mergedHeadInner}\n  </head>`);
 }
 
 // Exposto só para os testes resetarem o estado do módulo entre casos.
