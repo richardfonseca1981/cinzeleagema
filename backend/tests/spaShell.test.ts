@@ -1,14 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProductionShellCacheForTests, getProductionShell, injectHeadIntoShell } from "../src/lib/seo/spaShell";
+import { __resetProductionShellCacheForTests, getProductionShell, mergeHeadIntoShell } from "../src/lib/seo/spaShell";
 
+// Estrutura REAL de um build do Vite (copiada de frontend/dist/index.html
+// depois de `npm run build`, com hash de asset fixo pra ficar determinístico
+// nos testes) — fix/search-bot-head-assets: a fixture antiga deste arquivo
+// colocava o <script type="module"> dentro do <body>, quando na realidade
+// ele (e o <link rel="stylesheet">) ficam dentro do <head>, depois dos
+// ícones/manifest. Essa diferença escondeu o bug de `injectHeadIntoShell`
+// (agora `mergeHeadIntoShell`) substituir o <head> inteiro em vez de
+// mesclar — os testes antigos nunca tinham nada "não-SEO" dentro do <head>
+// pra perder. Inclui também `modulepreload`/preload de fonte (não presentes
+// no build atual, mas cobertos aqui porque podem aparecer em builds
+// futuros com code-splitting ou self-hosted fonts).
 const REAL_SHELL = `<!doctype html>
 <html lang="pt-BR">
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Cinzel e a Gema — curadoria e comercialização de pedras preciosas, com foco em qualidade e procedência." />
     <title>Cinzel e a Gema — Pedras Preciosas</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#00020C" />
+    <link rel="modulepreload" crossorigin href="/assets/vendor-xYz789.js" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/cinzel-wXy123.woff2" />
+    <script type="module" crossorigin src="/assets/index-aBc123.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-aBc123.css">
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/assets/index-aBc123.js"></script>
   </body>
 </html>
 `;
@@ -170,14 +192,96 @@ describe("getProductionShell", () => {
   });
 });
 
-describe("injectHeadIntoShell", () => {
-  it("troca o conteúdo de <head> preservando o resto do documento", () => {
-    const result = injectHeadIntoShell(REAL_SHELL, '    <title>Ametista — Cinzel e a Gema</title>\n    <link rel="canonical" href="https://www.cinzeleagema.com.br/catalogo/ametista-abc123" />');
+describe("mergeHeadIntoShell", () => {
+  // Mesmo formato de buildHeadMarkup (lib/seo/meta.ts) para uma peça —
+  // inclui de propósito a própria <meta charset> gerada, pra testar que ela
+  // nunca duplica a do shell.
+  const PRODUCT_SEO_HEAD = `    <meta charset="UTF-8" />
+    <title>Ametista Uruguaia — Cinzel e a Gema</title>
+    <meta name="description" content="Ametista Uruguaia — pedra preciosa à venda na Cinzel e a Gema." />
+    <link rel="canonical" href="https://www.cinzeleagema.com.br/catalogo/ametista-uruguaia-abc123" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cinzel e a Gema" />
+    <meta property="og:title" content="Ametista Uruguaia — Cinzel e a Gema" />
+    <meta property="og:description" content="Ametista Uruguaia — pedra preciosa à venda na Cinzel e a Gema." />
+    <meta property="og:url" content="https://www.cinzeleagema.com.br/catalogo/ametista-uruguaia-abc123" />
+    <meta property="og:image" content="https://www.cinzeleagema.com.br/og/ametista-uruguaia-abc123.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Ametista Uruguaia — Cinzel e a Gema" />
+    <meta name="twitter:description" content="Ametista Uruguaia — pedra preciosa à venda na Cinzel e a Gema." />
+    <script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[]}</script>
+    <script type="application/ld+json">{"@type":"Product","name":"Ametista Uruguaia"}</script>`;
 
-    expect(result).toContain("<title>Ametista — Cinzel e a Gema</title>");
+  function merge(): string {
+    return mergeHeadIntoShell(REAL_SHELL, PRODUCT_SEO_HEAD);
+  }
+
+  it("título/description/canonical da peça aparecem exatamente uma vez, sem nada genérico residual", () => {
+    const result = merge();
+
+    expect(result.match(/<title>/gi) ?? []).toHaveLength(1);
+    expect(result).toContain("<title>Ametista Uruguaia — Cinzel e a Gema</title>");
     expect(result).not.toContain("Pedras Preciosas</title>");
-    expect(result).toContain('<link rel="canonical" href="https://www.cinzeleagema.com.br/catalogo/ametista-abc123" />');
-    expect(result).toContain('<div id="root"></div>');
-    expect(result).toContain('<script type="module" src="/assets/index-aBc123.js"></script>');
+
+    expect(result.match(/<meta[^>]*\bname=["']description["']/gi) ?? []).toHaveLength(1);
+    expect(result).toContain('content="Ametista Uruguaia — pedra preciosa à venda na Cinzel e a Gema."');
+    expect(result).not.toContain("curadoria e comercialização de pedras preciosas");
+
+    expect(result.match(/<link[^>]*\brel=["']canonical["']/gi) ?? []).toHaveLength(1);
+    expect(result).toContain('href="https://www.cinzeleagema.com.br/catalogo/ametista-uruguaia-abc123"');
+  });
+
+  it("OG/Twitter e os dois blocos JSON-LD da peça estão presentes", () => {
+    const result = merge();
+
+    expect(result).toContain('<meta property="og:title" content="Ametista Uruguaia — Cinzel e a Gema" />');
+    expect(result).toContain('<meta property="og:image" content="https://www.cinzeleagema.com.br/og/ametista-uruguaia-abc123.jpg" />');
+    expect(result).toContain('<meta name="twitter:title" content="Ametista Uruguaia — Cinzel e a Gema" />');
+    expect(result).toContain('"@type":"Product"');
+    expect(result).toContain('"@type":"BreadcrumbList"');
+  });
+
+  it("meta charset nunca duplica (fica só a do shell, mesmo o markup gerado trazendo uma própria)", () => {
+    const result = merge();
+
+    expect(result.match(/<meta[^>]*\bcharset=/gi) ?? []).toHaveLength(1);
+  });
+
+  it("elementos NÃO-SEO do <head> real (viewport, ícones, manifest, theme-color, script do bundle, CSS, modulepreload, preload de fonte) ficam intactos", () => {
+    const result = merge();
+
+    expect(result).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0" />');
+    expect(result).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />');
+    expect(result).toContain('<link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="any" />');
+    expect(result).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />');
+    expect(result).toContain('<link rel="manifest" href="/site.webmanifest" />');
+    expect(result).toContain('<meta name="theme-color" content="#00020C" />');
+    expect(result).toContain('<link rel="modulepreload" crossorigin href="/assets/vendor-xYz789.js" />');
+    expect(result).toContain('<link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/cinzel-wXy123.woff2" />');
+    expect(result).toContain('<script type="module" crossorigin src="/assets/index-aBc123.js"></script>');
+    expect(result).toContain('<link rel="stylesheet" crossorigin href="/assets/index-aBc123.css">');
+  });
+
+  it("o <body> inteiro (<div id=\"root\">) fica intacto, fora do <head>", () => {
+    const result = merge();
+
+    expect(result).toContain("<body>\n    <div id=\"root\"></div>\n  </body>");
+  });
+
+  it("sem noindex: nenhum <meta name=\"robots\"> sobra no resultado", () => {
+    const result = merge();
+
+    expect(result).not.toContain('name="robots"');
+  });
+
+  it("com noindex no markup gerado: exatamente um <meta name=\"robots\">, mesmo se o shell (nunca tem, mas defensivo) tivesse um próprio", () => {
+    const headWithRobots = PRODUCT_SEO_HEAD.replace(
+      "<title>Ametista Uruguaia — Cinzel e a Gema</title>",
+      '<title>Ametista Uruguaia — Cinzel e a Gema</title>\n    <meta name="robots" content="noindex, follow" />'
+    );
+    const result = mergeHeadIntoShell(REAL_SHELL, headWithRobots);
+
+    expect(result.match(/name="robots"/gi) ?? []).toHaveLength(1);
+    expect(result).toContain('<meta name="robots" content="noindex, follow" />');
   });
 });

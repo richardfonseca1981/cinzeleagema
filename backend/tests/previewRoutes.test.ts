@@ -20,14 +20,29 @@ const mockedGetObject = vi.mocked(r2.getObject);
 
 const GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 
+// Estrutura REAL de um build do Vite (copiada de frontend/dist/index.html) —
+// fix/search-bot-head-assets: script/CSS do bundle e os demais elementos
+// "não-SEO" ficam dentro do <head>, não do <body>. Uma fixture simplificada
+// demais (como a usada antes deste PR) nunca exercitava a mesclagem de
+// <head> e escondia o bug de injectHeadIntoShell substituindo o <head>
+// inteiro (ver CONTEXT.md).
 const PRODUCTION_SHELL = `<!doctype html>
 <html lang="pt-BR">
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Cinzel e a Gema — curadoria e comercialização de pedras preciosas, com foco em qualidade e procedência." />
     <title>Cinzel e a Gema — Pedras Preciosas</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#00020C" />
+    <script type="module" crossorigin src="/assets/index-aBc123.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-aBc123.css">
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/assets/index-aBc123.js"></script>
   </body>
 </html>
 `;
@@ -162,7 +177,7 @@ describe("GET /api/preview/catalogo/:slugComId", () => {
   });
 
   describe("robô de busca (Googlebot e equivalentes)", () => {
-    it("peça disponível: <head> com canonical/title da própria peça, injetado no corpo real da SPA", async () => {
+    it("peça disponível: <head> mesclado (SEO da peça + elementos reais do build) e corpo real da SPA, nada duplicado", async () => {
       mockShellFetch();
       const product = await prisma.product.create({
         data: { name: "Topázio Imperial", slug: "topazio-imperial", price: 1200, categoryId, weightGrams: 500, sizeCm: 5 },
@@ -173,11 +188,25 @@ describe("GET /api/preview/catalogo/:slugComId", () => {
 
       expect(res.status).toBe(200);
       expect(res.headers["x-spa-shell"]).toBe("live");
+
+      // SEO da peça: título/canonical únicos, nada genérico residual.
+      expect(res.text.match(/<title>/gi) ?? []).toHaveLength(1);
       expect(res.text).toContain(`<title>Topázio Imperial — Cinzel e a Gema</title>`);
-      expect(res.text).toContain(`<link rel="canonical" href="${env.PUBLIC_SITE_URL}/catalogo/${slug}" />`);
-      expect(res.text).toContain('<div id="root"></div>');
-      expect(res.text).toContain('<script type="module" src="/assets/index-aBc123.js"></script>');
       expect(res.text).not.toContain("Pedras Preciosas</title>");
+      expect(res.text.match(/<link[^>]*rel="canonical"/gi) ?? []).toHaveLength(1);
+      expect(res.text).toContain(`<link rel="canonical" href="${env.PUBLIC_SITE_URL}/catalogo/${slug}" />`);
+      expect(res.text.match(/<meta[^>]*name="description"/gi) ?? []).toHaveLength(1);
+      expect(res.text).not.toContain("curadoria e comercialização de pedras preciosas");
+
+      // Elementos reais do build (fix/search-bot-head-assets): o bug anterior
+      // descartava TUDO isso ao substituir o <head> inteiro pelo gerado.
+      expect(res.text.match(/<meta[^>]*charset=/gi) ?? []).toHaveLength(1);
+      expect(res.text).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0" />');
+      expect(res.text).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />');
+      expect(res.text).toContain('<link rel="manifest" href="/site.webmanifest" />');
+      expect(res.text).toContain('<script type="module" crossorigin src="/assets/index-aBc123.js"></script>');
+      expect(res.text).toContain('<link rel="stylesheet" crossorigin href="/assets/index-aBc123.css">');
+      expect(res.text).toContain('<div id="root"></div>');
     });
 
     it("sem shell bom disponível (nem em cache): 503 com Retry-After para o robô, nunca a página sem conteúdo", async () => {

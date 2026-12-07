@@ -16,7 +16,7 @@
 // e injetado via Seo.tsx, para quem chega direto na SPA (humano e qualquer
 // bot que não bata no rewrite condicional do vercel.json).
 import { OG_IMAGE_WIDTH, OG_IMAGE_HEIGHT } from "./ogImage";
-import { injectHeadIntoShell } from "./spaShell";
+import { mergeHeadIntoShell } from "./spaShell";
 
 export const SITE_NAME = "Cinzel e a Gema";
 
@@ -286,10 +286,14 @@ ${buildHeadMarkup(meta, jsonLd)}
 `;
 }
 
-// Mesmo <head> de renderPreviewHtml, mas injetado no HTML real do build do
-// frontend (ver lib/seo/spaShell.ts) — corpo com <div id="root"> e os
-// scripts/assets com hash do deploy atual, para o robô de busca executar a
-// SPA normalmente a partir de um <head> já correto na primeira resposta.
+// HTML real do build do frontend (ver lib/seo/spaShell.ts), com o <head>
+// MESCLADO (nunca substituído por inteiro — ver mergeHeadIntoShell): os
+// elementos de SEO do shell (title/description genéricos do index.html) são
+// trocados pelos desta peça; tudo o mais do <head> (charset, viewport,
+// favicon/manifest, <script type="module">, <link rel="stylesheet"> etc.) e
+// todo o <body> (<div id="root">, scripts) ficam intactos — o robô de busca
+// executa a SPA normalmente a partir de um <head> já correto na primeira
+// resposta.
 export function renderSearchBotHtml(meta: MetaTags, jsonLd: unknown[], shellHtml: string): string {
-  return injectHeadIntoShell(shellHtml, buildHeadMarkup(meta, jsonLd));
+  return mergeHeadIntoShell(shellHtml, buildHeadMarkup(meta, jsonLd));
 }
