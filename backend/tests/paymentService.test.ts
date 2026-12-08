@@ -6,9 +6,9 @@ import { env } from "../src/lib/env";
 import { cleanDatabase } from "./helpers";
 import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
 import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
-import { reservePiece } from "../src/lib/reservation/reservationService";
-import { applyPaymentEvent, createPixPayment } from "../src/lib/payment/paymentService";
-import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError } from "../src/lib/payment/errors";
+import { expireStaleReservations, reservePiece } from "../src/lib/reservation/reservationService";
+import { applyPaymentEvent, createPixPayment, PIX_SAFETY_MARGIN_MINUTES } from "../src/lib/payment/paymentService";
+import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError, PixDeadlineTooSoonError } from "../src/lib/payment/errors";
 import { InvalidOrderTransitionError } from "../src/lib/orderStatus";
 import type { NormalizedWebhookEvent } from "../src/lib/payment/types";
 
@@ -204,6 +204,36 @@ describe("createPixPayment", () => {
     expect(a.id).toBe(b.id); // a perdedora da corrida devolveu o mesmo Payment da vencedora
     expect(await prisma.payment.count({ where: { orderId: order.id, status: "pending" } })).toBe(1);
   });
+
+  it("reserva vencendo em menos de MARGEM+3min: PixDeadlineTooSoonError, nenhum Payment criado (feat/pagamento-checkout-api)", async () => {
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    const now = new Date("2026-01-01T12:00:00.000Z");
+    // TTL da reserva propositalmente curto: 4 minutos. Com a margem de
+    // segurança de 2 minutos, o prazo ajustado do Pix seria now+2min — menos
+    // que o mínimo de 3 minutos exigido para valer a pena gerar o QR.
+    await prisma.reservation.create({
+      data: { productId: product.id, orderId: order.id, status: "ACTIVE", expiresAt: new Date(now.getTime() + 4 * 60_000) },
+    });
+
+    await expect(createPixPayment(order.id, now)).rejects.toBeInstanceOf(PixDeadlineTooSoonError);
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0);
+  });
+
+  it("prazo do Pix = expiresAt da reserva mais curta MENOS a margem de segurança (feat/pagamento-checkout-api)", async () => {
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    const now = new Date("2026-01-01T12:00:00.000Z");
+    const reservationExpiresAt = new Date(now.getTime() + 10 * 60_000); // 10 min — bem acima do mínimo
+    await prisma.reservation.create({
+      data: { productId: product.id, orderId: order.id, status: "ACTIVE", expiresAt: reservationExpiresAt },
+    });
+
+    const payment = await createPixPayment(order.id, now);
+
+    const expectedExpiresAt = new Date(reservationExpiresAt.getTime() - PIX_SAFETY_MARGIN_MINUTES * 60_000);
+    expect(payment.expiresAt?.toISOString()).toBe(expectedExpiresAt.toISOString());
+  });
 });
 
 describe("Payment — índice único parcial (orderId) WHERE status = 'pending' (feat/pagamento-frete-pedido)", () => {
@@ -339,6 +369,51 @@ describe("applyPaymentEvent", () => {
     await expect(
       applyPaymentEvent({ provider: "fake", providerPaymentId: "fake_nao-existe", status: "approved", eventId: "evt-1", occurredAt: new Date() })
     ).rejects.toBeInstanceOf(PaymentNotFoundError);
+  });
+
+  it("approved chegando DEPOIS da reserva expirar (agendador já rodou): pagamento nunca é perdido, pedido vai para revisão manual, status do pedido NÃO é forçado a 'pago' (feat/pagamento-checkout-api)", async () => {
+    const { order, reservation, payment } = await setupPendingPayment();
+
+    // Simula o agendador (reservationScheduler) rodando depois que a reserva
+    // já venceu — mesmo caminho real de expireStaleReservations, não um
+    // atalho de teste.
+    const afterExpiry = new Date(Date.now() + 60 * 60_000);
+    await prisma.reservation.update({ where: { id: reservation.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await expireStaleReservations(afterExpiry);
+    expect((await prisma.order.findUnique({ where: { id: order.id } }))?.status).toBe("expirado");
+
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await applyPaymentEvent(approvedEvent(payment));
+
+    // O Payment é gravado aprovado de qualquer forma — nunca perdido/silenciado.
+    expect(result.applied).toBe(true);
+    expect(result.payment.status).toBe("approved");
+
+    const reloadedOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    // Status do pedido continua "expirado" — NUNCA forçado para "pago" (a
+    // máquina de estados não permite expirado->pago, e forçar isso
+    // esconderia que a peça pode já ter sido vendida a outra pessoa).
+    expect(reloadedOrder.status).toBe("expirado");
+    expect(reloadedOrder.requiresManualReview).toBe(true);
+    expect(reloadedOrder.manualReviewReason).toContain("expirado");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(`[payment] approved-after-expiry order=${order.id}`);
+  });
+
+  it("approved repetido DEPOIS de já ter sido flagado para revisão manual: idempotente, não relogga nem refaz a flag", async () => {
+    const { order, reservation, payment } = await setupPendingPayment();
+    await prisma.reservation.update({ where: { id: reservation.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await expireStaleReservations(new Date());
+
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+
+    expect(result.applied).toBe(true);
+    expect(consoleErrorSpy).not.toHaveBeenCalled(); // evento duplicado: nunca reloga o caso crítico
+    const reloadedOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(reloadedOrder.status).toBe("expirado");
+    expect(reloadedOrder.requiresManualReview).toBe(true);
   });
 
   it("concorrência: dois eventos IDÊNTICOS aplicados com Promise.all não corrompem o estado (resultado final único e consistente)", async () => {
