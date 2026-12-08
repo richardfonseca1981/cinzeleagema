@@ -212,6 +212,35 @@ describe("computeOrderTotals", () => {
     );
   });
 
+  it("cotação sem opção PAC (só SEDEX habilitado): ShippingQuoteUnavailableError(no_pac_option), nunca cobra outro serviço", async () => {
+    configureMelhorEnvio();
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("viacep.com.br")) {
+        return { ok: true, status: 200, json: async () => ({ localidade: "São Paulo", uf: "SP" }) } as Response;
+      }
+      if (url.includes("melhorenvio.com.br")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: 2, name: "SEDEX", price: "55.00", custom_price: "55.00", custom_delivery_range: { min: 2, max: 4 }, company: { name: "Correios" } },
+          ],
+        } as Response;
+      }
+      throw new Error(`fetch não esperado para ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+
+    await expect(computeOrderTotals(order.id)).rejects.toSatisfy(
+      (err: unknown) => err instanceof ShippingQuoteUnavailableError && err.reason === "no_pac_option"
+    );
+    const reloaded = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(reloaded.totalAmount).toBeNull(); // nada foi congelado numa falha
+  });
+
   it("pedidos antigos (sem nenhum campo de frete) continuam legíveis — tudo null até computeOrderTotals rodar", async () => {
     const product = await makeProduct();
     const order = await makeOrder(product.id);

@@ -23,11 +23,20 @@ import { feedRouter } from "./routes/feed.routes";
 import { categoryAdminRouter } from "./routes/categoryAdmin.routes";
 import { productBulkCategoryRouter } from "./routes/productBulkCategory.routes";
 import { productCategoryExportRouter } from "./routes/productCategoryExport.routes";
+import { checkoutRouter } from "./routes/checkout.routes";
+import { paymentWebhookRouter } from "./routes/paymentWebhook.routes";
 
 export function createApp() {
   const app = express();
 
   app.use(cors({ origin: env.CORS_ORIGIN }));
+
+  // Webhook de pagamento (feat/pagamento-checkout-api): precisa do corpo
+  // CRU (a assinatura é calculada sobre os bytes exatos) — por isso montado
+  // AQUI, antes do express.json() global. O próprio router usa express.raw()
+  // só nesta rota; nenhuma outra rota é afetada.
+  app.use("/api/payments/webhook", paymentWebhookRouter);
+
   app.use(express.json());
 
   app.get("/health", (_req, res) => res.json({ status: "ok" }));
@@ -52,6 +61,7 @@ export function createApp() {
   app.use("/api/admin/categories", categoryAdminRouter);
   app.use("/api/products", productRouter);
   app.use("/api/orders", orderRouter);
+  app.use("/api/checkout", checkoutRouter);
   app.use("/api/products/:productId/images", imageRouter);
   app.use("/api/products/:productId/images/:imageId", imageTreatmentRouter);
   app.use("/api/images", imageTreatmentRawRouter);

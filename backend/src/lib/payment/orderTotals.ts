@@ -77,6 +77,13 @@ interface ChosenShippingOption {
   insuranceCost: Prisma.Decimal; // 0 quando recusado/não aplicável
 }
 
+// Serviço de frete oferecido pelo site — decisão de produto (feat/pagamento-
+// checkout-api): SOMENTE PAC, mesmo que a Melhor Envio devolva outras
+// opções (SEDEX etc.) habilitadas na conta do Felipe. Nunca cobra nem
+// oferece uma opção mais rápida/mais cara sem confirmação explícita do
+// cliente — ver CONTEXT.md "Pagamento – checkout e webhook (API)".
+const OFFERED_SHIPPING_SERVICE = "PAC";
+
 // Mesma regra de "preço efetivo" que o frontend já usa (ver
 // frontend/src/lib/shipping/summary.ts `shippingAmountBRL` e
 // `options.ts` `insuranceDeltaBRL`), reimplementada aqui em Decimal (nunca
@@ -86,38 +93,30 @@ interface ChosenShippingOption {
 // disponível para a opção) usa o preço sem seguro quando existir, senão o
 // preço cheio (seguro embutido/obrigatório nessa opção).
 //
-// Entre as opções restantes, escolhe a de MENOR custo efetivo — o modelo
-// ainda não guarda qual opção (PAC/SEDEX) o comprador escolheu no carrinho
-// (isso não existe em nenhuma rota ainda), então a mais barata é a escolha
-// determinística e documentada aqui; ver CONTEXT.md para a pendência.
-function pickCheapestOption(options: ShippingOptionWithInsuranceChoice[], insurance: ShippingInsuranceChoice | null): ChosenShippingOption {
-  let best: ChosenShippingOption | null = null;
+// Exige a opção cujo `service` seja EXATAMENTE "PAC" (comparação
+// case-sensitive — é o valor literal que a Melhor Envio devolve, confirmado
+// nos testes/fixtures do projeto) — null quando a cotação não trouxe PAC
+// (ex.: transportadora fora do limite pra PAC, mas serviria por outro
+// serviço que o site não oferece). Quem chama decide o que fazer com null
+// (computeOrderTotals lança ShippingQuoteUnavailableError).
+function pickOfferedOption(options: ShippingOptionWithInsuranceChoice[], insurance: ShippingInsuranceChoice | null): ChosenShippingOption | null {
+  const option = options.find((o) => o.service === OFFERED_SHIPPING_SERVICE);
+  if (!option) return null;
 
-  for (const option of options) {
-    const priceBRL = new Prisma.Decimal(option.priceBRL);
-    const priceWithoutInsurance = option.priceWithoutInsuranceBRL !== null ? new Prisma.Decimal(option.priceWithoutInsuranceBRL) : null;
+  const priceBRL = new Prisma.Decimal(option.priceBRL);
+  const priceWithoutInsurance = option.priceWithoutInsuranceBRL !== null ? new Prisma.Decimal(option.priceWithoutInsuranceBRL) : null;
 
-    let shippingCost: Prisma.Decimal;
-    let insuranceCost: Prisma.Decimal;
-    if (insurance?.included && priceWithoutInsurance !== null) {
-      shippingCost = priceWithoutInsurance;
-      insuranceCost = priceBRL.minus(priceWithoutInsurance);
-    } else {
-      shippingCost = priceWithoutInsurance ?? priceBRL;
-      insuranceCost = new Prisma.Decimal(0);
-    }
-
-    const effective = shippingCost.plus(insuranceCost);
-    if (!best || effective.lessThan(best.shippingCost.plus(best.insuranceCost))) {
-      best = { option, shippingCost, insuranceCost };
-    }
+  let shippingCost: Prisma.Decimal;
+  let insuranceCost: Prisma.Decimal;
+  if (insurance?.included && priceWithoutInsurance !== null) {
+    shippingCost = priceWithoutInsurance;
+    insuranceCost = priceBRL.minus(priceWithoutInsurance);
+  } else {
+    shippingCost = priceWithoutInsurance ?? priceBRL;
+    insuranceCost = new Prisma.Decimal(0);
   }
 
-  // Só chega aqui com `options` vazio se o chamador não checou
-  // `quote.unavailable`/`options.length` antes — defensivo, nunca deveria
-  // disparar na prática (computeOrderTotals sempre checa antes de chamar).
-  if (!best) throw new Error("Nenhuma opção de frete disponível para escolher");
-  return best;
+  return { option, shippingCost, insuranceCost };
 }
 
 export interface OrderTotals {
@@ -171,7 +170,12 @@ export async function computeOrderTotals(orderId: string, now: Date = new Date()
   }
 
   const insurance = parseShippingInsurance(order.shippingInsurance);
-  const { option, shippingCost, insuranceCost } = pickCheapestOption(quote.options, insurance);
+  const chosen = pickOfferedOption(quote.options, insurance);
+  // O site oferece SOMENTE PAC (ver pickOfferedOption) — sem essa opção na
+  // cotação, o valor nunca é inventado: o chamador deve orientar o cliente
+  // ao WhatsApp, mesmo padrão das outras indisponibilidades de frete.
+  if (!chosen) throw new ShippingQuoteUnavailableError(orderId, "no_pac_option");
+  const { option, shippingCost, insuranceCost } = chosen;
 
   const roundedItemsTotal = itemsTotal.toDecimalPlaces(2);
   const roundedShippingCost = shippingCost.toDecimalPlaces(2);

@@ -1,13 +1,25 @@
 import { Prisma } from "@prisma/client";
 import type { Payment } from "@prisma/client";
 import { prisma } from "../prisma";
-import { assertTransition } from "../orderStatus";
+import { assertTransition, canTransition } from "../orderStatus";
 import { hasActiveReservation } from "../reservation/reservationService";
 import { getPaymentProvider } from "./providerFactory";
 import { canApplyPaymentStatus } from "./paymentStatus";
 import { computeOrderTotals, isShippingQuoteFresh, parseOrderItems } from "./orderTotals";
-import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError } from "./errors";
+import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError, PixDeadlineTooSoonError } from "./errors";
 import type { NormalizedWebhookEvent } from "./types";
+
+// O Pix nunca pode durar até o exato instante em que a reserva vence (o
+// comprador não teria tempo real de pagar no último segundo) — decisão de
+// produto (feat/pagamento-checkout-api): o prazo do Pix é o vencimento da
+// reserva mais curta do pedido MENOS esta margem.
+export const PIX_SAFETY_MARGIN_MINUTES = 2;
+
+// Se, depois de aplicar a margem acima, já faltar menos que isto para o
+// prazo do Pix no momento do checkout, não compensa gerar um QR que o
+// comprador não teria como pagar — createPixPayment lança
+// PixDeadlineTooSoonError em vez de criar a cobrança.
+const MIN_MINUTES_REMAINING_TO_CREATE_PIX = 3;
 
 // Serviço de pagamento SEM HTTP (feat/pagamento-interface, PR 3, e
 // feat/pagamento-frete-pedido, PR 4, do pagamento — ver CONTEXT.md). Nenhuma
@@ -48,12 +60,19 @@ export async function createPixPayment(orderId: string, now: Date = new Date()):
   }
 
   // O Pix nunca pode durar mais que a reserva mais curta do pedido — se a
-  // peça for liberada antes, o QR não deveria continuar válido.
+  // peça for liberada antes, o QR não deveria continuar válido. A margem de
+  // segurança (PIX_SAFETY_MARGIN_MINUTES) garante que o Pix sempre expira
+  // ANTES da reserva, nunca no mesmo instante.
   const reservations = await prisma.reservation.findMany({
     where: { orderId, status: "ACTIVE", expiresAt: { gt: now } },
     select: { expiresAt: true },
   });
-  const chargeExpiresAt = reservations.reduce((min, r) => (r.expiresAt < min ? r.expiresAt : min), reservations[0].expiresAt);
+  const earliestReservationExpiresAt = reservations.reduce((min, r) => (r.expiresAt < min ? r.expiresAt : min), reservations[0].expiresAt);
+  const chargeExpiresAt = new Date(earliestReservationExpiresAt.getTime() - PIX_SAFETY_MARGIN_MINUTES * 60_000);
+
+  if (chargeExpiresAt.getTime() - now.getTime() < MIN_MINUTES_REMAINING_TO_CREATE_PIX * 60_000) {
+    throw new PixDeadlineTooSoonError(orderId);
+  }
 
   // Total congelado (itens + frete + seguro, feat/pagamento-frete-pedido) —
   // recalcula só se estiver velho (TTL de lib/payment/orderTotals.ts) ou se
@@ -143,6 +162,12 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
       return { applied: false, payment };
     }
 
+    // Repetição do MESMO status (webhook duplicado) — distinto de uma
+    // transição de verdade. Usado abaixo para nunca reaplicar o efeito
+    // colateral de "primeira aprovação" (flag de revisão manual, log) numa
+    // reentrega do provedor.
+    const isFirstTimeInThisStatus = payment.status !== event.status;
+
     const updatedPayment = await tx.payment.update({
       where: { id: payment.id },
       data: {
@@ -154,24 +179,63 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
     const order = await tx.order.findUnique({ where: { id: payment.orderId } });
 
     if (event.status === "approved") {
-      // updateMany (não update por id em loop): idempotente por natureza —
-      // reaplicar num evento duplicado só encontra 0 linhas ACTIVE a mudar.
-      await tx.reservation.updateMany({ where: { orderId: payment.orderId, status: "ACTIVE" }, data: { status: "CONSUMED" } });
-      if (order && order.status !== "pago") {
-        assertTransition(order.status, "pago");
-        await tx.order.update({ where: { id: order.id }, data: { status: "pago" } });
+      if (isFirstTimeInThisStatus) {
+        // updateMany (não update por id em loop): idempotente por
+        // natureza — reaplicar num evento duplicado só encontra 0 linhas
+        // ACTIVE a mudar.
+        await tx.reservation.updateMany({ where: { orderId: payment.orderId, status: "ACTIVE" }, data: { status: "CONSUMED" } });
+
+        if (order) {
+          if (canTransition(order.status, "pago")) {
+            await tx.order.update({ where: { id: order.id }, data: { status: "pago" } });
+          } else if (order.status !== "pago") {
+            // CASO CRÍTICO: o provedor aprovou o Pix, mas o pedido já saiu
+            // de "aguardando_pagamento" antes do webhook chegar (reserva
+            // expirou e o agendador já marcou o pedido "expirado"/
+            // "cancelado", ou a peça foi liberada e vendida a outra
+            // pessoa). O PAGAMENTO NUNCA É PERDIDO/SILENCIADO: o Payment já
+            // foi gravado "approved" acima — aqui só marcamos o pedido para
+            // revisão manual (nunca um novo valor de OrderStatus) em vez de
+            // forçar "pago" sobre um estado que não permite essa transição.
+            // Quem decide reembolsar ou honrar o pedido é o Felipe,
+            // manualmente — ainda não há e-mail automático para isso (ver
+            // CONTEXT.md), por isso o log em nível ERROR (fácil de buscar)
+            // é a notificação que existe hoje. Nenhum dado pessoal no log —
+            // só o id do pedido.
+            console.error(`[payment] approved-after-expiry order=${order.id}`);
+            await tx.order.update({
+              where: { id: order.id },
+              data: {
+                requiresManualReview: true,
+                manualReviewReason: `Pagamento aprovado com o pedido em status "${order.status}" (esperado: aguardando_pagamento) — reserva pode ter expirado ou a peça pode ter sido vendida a outro comprador. Decidir manualmente: reembolsar ou honrar o pedido.`,
+              },
+            });
+          }
+        }
       }
     } else if (event.status === "rejected" || event.status === "expired" || event.status === "cancelled") {
       await tx.reservation.updateMany({ where: { orderId: payment.orderId, status: "ACTIVE" }, data: { status: "RELEASED" } });
       const targetOrderStatus = event.status === "expired" ? "expirado" : "cancelado";
       if (order && order.status !== targetOrderStatus) {
-        assertTransition(order.status, targetOrderStatus);
-        await tx.order.update({ where: { id: order.id }, data: { status: targetOrderStatus } });
+        if (canTransition(order.status, targetOrderStatus)) {
+          await tx.order.update({ where: { id: order.id }, data: { status: targetOrderStatus } });
+        } else {
+          // Pedido já estava noutro estado terminal (ex.: o agendador já
+          // tinha marcado "expirado" quando o webhook de "cancelled"
+          // chegou) — nunca lança (assertTransition cru derrubaria o
+          // webhook com 500 por um caso que não é um erro transitório).
+          console.warn(
+            `[payment] pedido em estado incompatível com "${targetOrderStatus}", status mantido: order=${order.id} statusAtual=${order.status} evento=${event.status}`
+          );
+        }
       }
     } else if (event.status === "refunded") {
       if (order && order.status !== "reembolsado") {
-        assertTransition(order.status, "reembolsado");
-        await tx.order.update({ where: { id: order.id }, data: { status: "reembolsado" } });
+        if (canTransition(order.status, "reembolsado")) {
+          await tx.order.update({ where: { id: order.id }, data: { status: "reembolsado" } });
+        } else {
+          console.warn(`[payment] pedido não pode ser movido para "reembolsado" a partir de status=${order.status}: order=${order.id}`);
+        }
       }
     }
 

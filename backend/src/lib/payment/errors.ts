@@ -107,3 +107,27 @@ export class ShippingQuoteUnavailableError extends PaymentServiceError {
     super(`Frete indisponível para o pedido ${orderId} (motivo: ${reason}) — fechamento deve seguir pelo WhatsApp.`);
   }
 }
+
+// createPixPayment (feat/pagamento-checkout-api) — o Pix nunca pode durar
+// mais que a reserva mais curta do pedido, MENOS uma margem de segurança
+// (PIX_SAFETY_MARGIN_MINUTES). Se já faltar pouco tempo até esse prazo
+// ajustado no momento do checkout, não vale a pena gerar um Pix que o
+// comprador não tem como pagar a tempo — melhor pedir para reiniciar o
+// checkout (nova reserva, novo prazo) do que entregar um QR quase vencido.
+export class PixDeadlineTooSoonError extends PaymentServiceError {
+  constructor(public readonly orderId: string) {
+    super(`Pedido ${orderId}: tempo restante insuficiente para gerar um Pix válido — reinicie o checkout.`);
+  }
+}
+
+// lib/payment/checkoutService.ts (feat/pagamento-checkout-api) — qualquer
+// falha ao reservar UMA peça do carrinho (motivo não exposto ao cliente,
+// ver reservationService.PieceUnavailableError) interrompe o checkout
+// inteiro; o productId é informado (já é público, ver GET /api/products),
+// mas nunca o motivo exato (evita que alguém sondeie "não existe" vs
+// "inativo" vs "já reservado").
+export class CheckoutPieceUnavailableError extends PaymentServiceError {
+  constructor(public readonly productId: string) {
+    super(`Peça indisponível para compra: ${productId}`);
+  }
+}

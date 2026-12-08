@@ -327,6 +327,25 @@ model Order {
   itemsTotal           Decimal?  @db.Decimal(10, 2) // soma de Product.price atual × quantidade
   totalAmount          Decimal?  @db.Decimal(10, 2) // itemsTotal + shippingCost + insuranceCost — valor cobrado no Pix
 
+  // Token público de acesso ao pedido (feat/pagamento-checkout-api) — usado
+  // SÓ por GET /api/checkout/:orderId/status, nunca o id interno (cuid)
+  // acima, que embute timestamp+contador e não deveria ser tratado como
+  // segredo. 32 bytes aleatórios (node:crypto randomBytes) em hex, gerado
+  // só por POST /api/checkout — null para qualquer pedido do WhatsApp
+  // (POST /api/orders, que nunca grava isto) e para pedidos antigos.
+  publicToken String? @unique
+
+  // Sinalização de atenção manual (feat/pagamento-checkout-api) — NUNCA um
+  // novo valor de OrderStatus (instrução explícita do PR): usado quando um
+  // Payment é aprovado mas o pedido já tinha saído de
+  // "aguardando_pagamento" (reserva expirada/liberada antes do webhook
+  // chegar — ver applyPaymentEvent, "approved-after-expiry"). Resolução
+  // (reembolsar ou honrar o pedido) é decisão manual do Felipe; sem e-mail
+  // automático ainda, por isso estes 2 campos precisam ser fáceis de
+  // consultar manualmente (ex.: filtro no admin, quando existir).
+  requiresManualReview Boolean? @default(false)
+  manualReviewReason   String?
+
   payments     Payment[]
   reservations Reservation[]
 
