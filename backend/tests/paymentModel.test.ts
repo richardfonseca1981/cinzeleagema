@@ -143,23 +143,30 @@ describe("Payment — unicidade de (provider, providerPaymentId)", () => {
   });
 
   it("mesmo provider com providerPaymentId NULO nas duas: NÃO conflita (NULL é distinto no Postgres)", async () => {
-    const order = await makeOrder();
-    await prisma.payment.create({ data: { orderId: order.id, provider: "mercadopago", amount: 100 } });
-    await prisma.payment.create({ data: { orderId: order.id, provider: "mercadopago", amount: 200 } });
+    // Dois PEDIDOS diferentes de propósito (feat/pagamento-frete-pedido
+    // acrescentou um índice único parcial em (orderId) WHERE status='pending'
+    // — um mesmo pedido não pode ter duas linhas pending; isso é testado à
+    // parte, não aqui. Este teste é só sobre (provider, providerPaymentId)).
+    const order1 = await makeOrder();
+    const order2 = await makeOrder();
+    await prisma.payment.create({ data: { orderId: order1.id, provider: "mercadopago", amount: 100 } });
+    await prisma.payment.create({ data: { orderId: order2.id, provider: "mercadopago", amount: 200 } });
 
-    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(2);
+    expect(await prisma.payment.count({ where: { orderId: { in: [order1.id, order2.id] } } })).toBe(2);
   });
 
   it("providerPaymentId igual mas provider diferente: NÃO conflita", async () => {
-    const order = await makeOrder();
+    // Dois pedidos diferentes pelo mesmo motivo do teste acima.
+    const order1 = await makeOrder();
+    const order2 = await makeOrder();
     await prisma.payment.create({
-      data: { orderId: order.id, provider: "mercadopago", providerPaymentId: "123", amount: 100 },
+      data: { orderId: order1.id, provider: "mercadopago", providerPaymentId: "123", amount: 100 },
     });
     await prisma.payment.create({
-      data: { orderId: order.id, provider: "fake", providerPaymentId: "123", amount: 100 },
+      data: { orderId: order2.id, provider: "fake", providerPaymentId: "123", amount: 100 },
     });
 
-    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(2);
+    expect(await prisma.payment.count({ where: { orderId: { in: [order1.id, order2.id] } } })).toBe(2);
   });
 });
 

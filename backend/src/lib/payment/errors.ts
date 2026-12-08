@@ -89,3 +89,21 @@ export class PaymentNotFoundError extends PaymentServiceError {
     super(`Payment não encontrado para provider=${provider} providerPaymentId=${providerPaymentId}`);
   }
 }
+
+// computeOrderTotals (lib/payment/orderTotals.ts, feat/pagamento-frete-pedido)
+// — o frete não pôde ser cotado por um motivo que o checkout nunca deveria
+// tentar contornar sozinho: destino fora do Brasil (Pix é só nacional, ver
+// CONTEXT.md), sem CEP cadastrado no pedido, cotação indisponível (provedor
+// fora do ar, sem tarifa configurada etc.) ou "a combinar" (over_limits/
+// incomplete_product_data — mesmos motivos que o frontend já trata como
+// "a combinar" hoje, ver confirmFlow.ts). Em qualquer um desses casos, o
+// valor NUNCA é inventado — o chamador deve orientar o cliente a fechar pelo
+// WhatsApp, igual já acontece no checkout atual sem pagamento.
+export class ShippingQuoteUnavailableError extends PaymentServiceError {
+  constructor(
+    public readonly orderId: string,
+    public readonly reason: string
+  ) {
+    super(`Frete indisponível para o pedido ${orderId} (motivo: ${reason}) — fechamento deve seguir pelo WhatsApp.`);
+  }
+}
