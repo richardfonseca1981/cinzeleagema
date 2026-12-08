@@ -13,6 +13,7 @@ import { PublicHeader } from "../components/landing/PublicHeader";
 import { WhatsAppFloatingButton } from "../components/landing/WhatsAppFloatingButton";
 import { WHATSAPP_HREF } from "../lib/whatsapp";
 import { ProductImage } from "../components/ProductImage";
+import { isPaymentsEnabled } from "../lib/payments/flags";
 
 export function Cart() {
   const { t, i18n } = useTranslation();
@@ -113,6 +114,28 @@ export function Cart() {
               <p className="mt-2 text-center text-sm text-[#64748B]" data-testid="calculate-to-continue">
                 {t("shipping.proceed.calculateFirst")}
               </p>
+            )}
+
+            {/* Pagamento pelo site (Pix) — feat/pagamento-checkout-frontend,
+                só aparece com VITE_PAYMENTS_ENABLED=true (padrão: desligado,
+                site idêntico ao de hoje). Independente do estado do frete do
+                fluxo WhatsApp acima: o checkout de pagamento cota o frete
+                (somente PAC) no próprio backend, sem depender desta cotação. */}
+            {isPaymentsEnabled() && (
+              <div className="mt-3" data-testid="pix-checkout-entry">
+                <button
+                  onClick={() => navigate("/checkout")}
+                  disabled={items.some((item) => item.quantity > 1)}
+                  className="w-full rounded-lg border border-[#C78F50] px-4 py-3 font-semibold text-[#C78F50] transition hover:bg-[#FFF7ED] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t("cart.payWithPix")}
+                </button>
+                {items.some((item) => item.quantity > 1) && (
+                  <p className="mt-2 text-center text-sm text-[#64748B]" data-testid="pix-quantity-blocked">
+                    {t("cart.payWithPixQuantityBlocked")}
+                  </p>
+                )}
+              </div>
             )}
           </>
         )}
