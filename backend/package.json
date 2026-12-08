@@ -28,7 +28,8 @@
     "catalog:investigate-name-dup": "tsx src/scripts/investigateNameDuplication.ts",
     "feed:audit": "tsx src/scripts/auditProductFeed.ts",
     "restore:categories": "tsx src/scripts/restoreCategories.ts",
-    "medidas:sugerir": "tsx src/scripts/suggestRealDimensions.ts"
+    "medidas:sugerir": "tsx src/scripts/suggestRealDimensions.ts",
+    "pix:simular-aprovacao": "tsx src/scripts/simulateFakePixApproval.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
