@@ -188,6 +188,21 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
         if (order) {
           if (canTransition(order.status, "pago")) {
             await tx.order.update({ where: { id: order.id }, data: { status: "pago" } });
+
+            // Marca a(s) peça(s) como vendida/indisponível — MESMO sinal que
+            // o admin já usa hoje para uma venda pelo WhatsApp (`active:
+            // false`, ver sitemapEligibility.ts/reservationService.ts); sem
+            // campo/status novo. Idempotente por natureza (reaplicar
+            // active:false não muda nada) — nenhuma proteção extra contra
+            // webhook duplicado é necessária aqui. NUNCA roda no ramo
+            // "approved-after-expiry" abaixo: se o pedido não pôde virar
+            // "pago" é porque a peça já saiu da reserva (vencida/vendida a
+            // outro comprador) — mexer no Product aqui desfaria a venda de
+            // quem já ficou com a peça (ver comentário no bloco else).
+            const items = parseOrderItems(order.items);
+            for (const item of items) {
+              await tx.product.updateMany({ where: { id: item.productId }, data: { active: false } });
+            }
           } else if (order.status !== "pago") {
             // CASO CRÍTICO: o provedor aprovou o Pix, mas o pedido já saiu
             // de "aguardando_pagamento" antes do webhook chegar (reserva
@@ -232,7 +247,21 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
     } else if (event.status === "refunded") {
       if (order && order.status !== "reembolsado") {
         if (canTransition(order.status, "reembolsado")) {
-          await tx.order.update({ where: { id: order.id }, data: { status: "reembolsado" } });
+          // A peça permanece "active: false" (vendida) — reembolso NUNCA
+          // reativa a peça automaticamente (decisão de produto: pode ter
+          // sido reembolso parcial, por avaria no envio etc.; só o Felipe
+          // decide manualmente se a peça volta a ficar disponível).
+          // requiresManualReview fica registrado para essa decisão não se
+          // perder — sem isso, nada sinalizava que a peça desativada
+          // precisa de uma revisão humana.
+          await tx.order.update({
+            where: { id: order.id },
+            data: {
+              status: "reembolsado",
+              requiresManualReview: true,
+              manualReviewReason: `Pagamento reembolsado — a(s) peça(s) deste pedido continuam marcadas como indisponíveis (vendidas). Decidir manualmente se alguma volta a ficar disponível para venda.`,
+            },
+          });
         } else {
           console.warn(`[payment] pedido não pode ser movido para "reembolsado" a partir de status=${order.status}: order=${order.id}`);
         }

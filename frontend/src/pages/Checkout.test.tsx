@@ -28,7 +28,7 @@ vi.mock("../lib/analytics", async (importOriginal) => {
   return { ...actual, trackEvent: vi.fn() };
 });
 
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
 
 const CART_ITEM: CartItem = {
@@ -139,6 +139,34 @@ describe("Checkout — eventos (GA4)", () => {
 
     expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "whatsapp", value: 100, currency: "BRL", shipping_insurance: "not_applicable" });
     expect(trackEvent).not.toHaveBeenCalledWith("whatsapp_click", expect.anything());
+  });
+});
+
+describe("Checkout — peça vendida (fix/peca-vendida-apos-pagamento)", () => {
+  it("409 peca_vendida: NÃO cai no fallback do WhatsApp, mostra mensagem de peça indisponível e mantém a tela do formulário", async () => {
+    vi.mocked(api.createOrder).mockRejectedValue(new ApiError(409, "peca_vendida"));
+    renderCheckout();
+
+    const [nameInput, phoneInput] = screen.getAllByRole("textbox");
+    fireEvent.change(nameInput, { target: { value: "Maria" } });
+    fireEvent.change(phoneInput, { target: { value: "11999990000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+
+    await screen.findByTestId("blocked-message");
+
+    expect(window.open).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Pedido enviado!/)).not.toBeInTheDocument();
+    expect(trackEvent).not.toHaveBeenCalledWith("generate_lead", expect.anything());
+  });
+
+  it("qualquer OUTRO erro (ex.: rede fora do ar) continua caindo no fallback de WhatsApp normalmente (comportamento inalterado)", async () => {
+    vi.mocked(api.createOrder).mockRejectedValue(new Error("rede fora do ar"));
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(window.open).toHaveBeenCalled();
+    expect(screen.queryByTestId("blocked-message")).not.toBeInTheDocument();
   });
 });
 

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useCart } from "../lib/cart";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { formatWeightSize, localizeProductName } from "../lib/format";
 import { cartSignature } from "../lib/shipping/cartSignature";
 import {
@@ -206,7 +206,19 @@ export function Checkout() {
       });
       delivered = result.delivered;
       orderId = result.orderId ?? null;
-    } catch {
+    } catch (err) {
+      // Peça vendida (fix/peca-vendida-apos-pagamento): única exceção que
+      // NUNCA cai no fallback de WhatsApp — mandar essa mensagem pro cliente
+      // reabriria a venda de uma peça única já vendida a outro comprador.
+      // Reaproveita o mesmo estado "product_unavailable" (e o mesmo texto)
+      // que a checagem de frete já usa para peça inexistente/inativa — não
+      // inventa uma tela nova pra isso. Qualquer OUTRO erro continua caindo
+      // no fallback de WhatsApp de sempre (comportamento inalterado).
+      if (err instanceof ApiError && err.status === 409 && err.message === "peca_vendida") {
+        setBlocked("product_unavailable");
+        setSending(false);
+        return;
+      }
       delivered = false;
     }
 

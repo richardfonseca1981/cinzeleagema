@@ -42,7 +42,7 @@ export class ReservationNotFoundError extends Error {
 // estoque ligado, sem unidade disponível). NÃO reaproveita a checagem de
 // nome/preço placeholder dessas duas (isso é elegibilidade de SEO/feed,
 // sem relação com "dá para reservar/vender esta unidade").
-function isAvailableForReservation(product: { active: boolean; trackStock: boolean; stockQty: number | null }): boolean {
+export function isAvailableForReservation(product: { active: boolean; trackStock: boolean; stockQty: number | null }): boolean {
   if (!product.active) return false;
   if (product.trackStock && (product.stockQty ?? 0) <= 0) return false;
   return true;
