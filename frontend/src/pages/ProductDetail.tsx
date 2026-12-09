@@ -177,7 +177,18 @@ export function ProductDetail() {
                 {price !== null ? formatPrice(price, i18n.language, exchangeRate) : t("productCard.priceOnRequest")}
               </p>
 
-              {price !== null ? (
+              {!available ? (
+                // Peça vendida/indisponível (ver available: isEligibleForSitemap
+                // no backend) — nunca oferece compra nem "consultar preço" pelo
+                // WhatsApp, mesmo com link direto pra página (fix/peca-vendida-
+                // apos-pagamento).
+                <p
+                  data-testid="product-sold"
+                  className="mt-4 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-sm font-semibold text-[#64748B]"
+                >
+                  {t("productDetail.sold")}
+                </p>
+              ) : price !== null ? (
                 <>
                   <div className="mt-6 flex items-center gap-3">
                     <label htmlFor="quantity" className="text-sm font-medium text-[#1A1A1A]">

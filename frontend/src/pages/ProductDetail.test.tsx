@@ -161,6 +161,41 @@ describe("ProductDetail — slug", () => {
   });
 });
 
+describe("ProductDetail — disponibilidade (fix/peca-vendida-apos-pagamento)", () => {
+  it("peça disponível: mostra quantidade e o botão 'Adicionar ao pedido', sem mensagem de vendida", async () => {
+    const product = makeProduct({});
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "ametista-bruta-a1b2c3", available: true });
+
+    renderProductDetail(["/catalogo/ametista-bruta-a1b2c3"]);
+    await screen.findByText("Ametista Bruta");
+
+    expect(screen.getByRole("button", { name: "Adicionar ao pedido" })).toBeInTheDocument();
+    expect(screen.queryByTestId("product-sold")).not.toBeInTheDocument();
+  });
+
+  it("peça indisponível (available=false, ex.: vendida pelo Pix): NÃO oferece 'Adicionar ao pedido', mostra mensagem de vendida", async () => {
+    const product = makeProduct({ name: "Peça Vendida" });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "peca-vendida-a1b2c3", available: false });
+
+    renderProductDetail(["/catalogo/peca-vendida-a1b2c3"]);
+    await screen.findByText("Peça Vendida");
+
+    expect(screen.queryByRole("button", { name: "Adicionar ao pedido" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("product-sold")).toBeInTheDocument();
+  });
+
+  it("peça indisponível E sem preço cadastrado: mostra vendida, não 'Consultar pelo WhatsApp' (não reoferece uma peça vendida)", async () => {
+    const product = makeProduct({ name: "Peça Vendida Sem Preço", price: null });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "peca-vendida-sem-preco-a1b2c3", available: false });
+
+    renderProductDetail(["/catalogo/peca-vendida-sem-preco-a1b2c3"]);
+    await screen.findByText("Peça Vendida Sem Preço");
+
+    expect(screen.getByTestId("product-sold")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Consultar pelo WhatsApp" })).not.toBeInTheDocument();
+  });
+});
+
 describe("ProductDetail — SEO", () => {
   it("define title, description e canonical próprios da peça", async () => {
     const product = makeProduct({ name: "Ametista Bruta", weightGrams: "45", sizeCm: "3.2" });

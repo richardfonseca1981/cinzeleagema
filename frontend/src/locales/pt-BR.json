@@ -174,7 +174,8 @@
     "back": "← Voltar ao catálogo",
     "loading": "Carregando...",
     "notFound": "Peça não encontrada.",
-    "quantity": "Quantidade"
+    "quantity": "Quantidade",
+    "sold": "Esta peça já foi vendida e não está mais disponível."
   },
   "gallery": {
     "photoAlt": "{{name}}, foto {{n}} de {{total}}",

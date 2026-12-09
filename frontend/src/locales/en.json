@@ -174,7 +174,8 @@
     "back": "← Back to catalog",
     "loading": "Loading...",
     "notFound": "Piece not found.",
-    "quantity": "Quantity"
+    "quantity": "Quantity",
+    "sold": "This piece has already been sold and is no longer available."
   },
   "gallery": {
     "photoAlt": "{{name}}, photo {{n}} of {{total}}",
