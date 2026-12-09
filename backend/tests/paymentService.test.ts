@@ -288,6 +288,24 @@ describe("applyPaymentEvent", () => {
     expect((await prisma.reservation.findUnique({ where: { id: reservation.id } }))?.status).toBe("CONSUMED");
   });
 
+  it("approved: marca a peça como vendida (Product.active=false) — fix/peca-vendida-apos-pagamento", async () => {
+    const { product, payment } = await setupPendingPayment();
+    expect(product.active).toBe(true);
+
+    await applyPaymentEvent(approvedEvent(payment));
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
+  });
+
+  it("approved repetido (webhook duplicado): idempotente, peça continua vendida, sem erro", async () => {
+    const { product, payment } = await setupPendingPayment();
+
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
+  });
+
   it("rejected: Payment->rejected, Order->cancelado, Reservation->RELEASED", async () => {
     const { order, reservation, payment } = await setupPendingPayment();
 
@@ -335,6 +353,25 @@ describe("applyPaymentEvent", () => {
     expect((await prisma.order.findUnique({ where: { id: order.id } }))?.status).toBe("reembolsado");
   });
 
+  it("refunded depois de approved: NÃO reativa a peça automaticamente, fica anotado para revisão manual", async () => {
+    const { order, product, payment } = await setupPendingPayment();
+    await applyPaymentEvent(approvedEvent(payment));
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
+
+    await applyPaymentEvent({
+      provider: "fake",
+      providerPaymentId: payment.providerPaymentId!,
+      status: "refunded",
+      eventId: "evt-2",
+      occurredAt: new Date(),
+    });
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
+    const reloadedOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(reloadedOrder.requiresManualReview).toBe(true);
+    expect(reloadedOrder.manualReviewReason).toContain("reembolsado");
+  });
+
   it("evento repetido (approved duas vezes): idempotente, não lança, estado final continua consistente", async () => {
     const { order, payment } = await setupPendingPayment();
 
@@ -372,7 +409,7 @@ describe("applyPaymentEvent", () => {
   });
 
   it("approved chegando DEPOIS da reserva expirar (agendador já rodou): pagamento nunca é perdido, pedido vai para revisão manual, status do pedido NÃO é forçado a 'pago' (feat/pagamento-checkout-api)", async () => {
-    const { order, reservation, payment } = await setupPendingPayment();
+    const { order, reservation, payment, product } = await setupPendingPayment();
 
     // Simula o agendador (reservationScheduler) rodando depois que a reserva
     // já venceu — mesmo caminho real de expireStaleReservations, não um
@@ -397,6 +434,27 @@ describe("applyPaymentEvent", () => {
     expect(reloadedOrder.requiresManualReview).toBe(true);
     expect(reloadedOrder.manualReviewReason).toContain("expirado");
     expect(consoleErrorSpy).toHaveBeenCalledWith(`[payment] approved-after-expiry order=${order.id}`);
+    // approved-after-expiry NUNCA mexe no Product: se a peça já foi vendida
+    // a outro comprador nesse meio-tempo, marcar/desmarcar aqui desfaria
+    // aquela venda — quem decide é o Felipe, manualmente (fix/peca-vendida-
+    // apos-pagamento).
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(true);
+  });
+
+  it("reserva expirando depois de uma peça já vendida: NÃO reabre a peça (Reservation CONSUMED nunca expira, Product continua inativo)", async () => {
+    const { reservation, payment, product } = await setupPendingPayment();
+    await applyPaymentEvent(approvedEvent(payment));
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).status).toBe("CONSUMED");
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
+
+    // Mesmo que o agendador rode bem depois (reserva já CONSUMED, nunca
+    // ACTIVE) — expireStaleReservations só expira reserva ACTIVE, então uma
+    // reserva CONSUMED nunca é tocada, e o Product nunca é reativado aqui.
+    const longAfter = new Date(Date.now() + 365 * 24 * 60 * 60_000);
+    await expireStaleReservations(longAfter);
+
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).status).toBe("CONSUMED");
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
   });
 
   it("approved repetido DEPOIS de já ter sido flagado para revisão manual: idempotente, não relogga nem refaz a flag", async () => {

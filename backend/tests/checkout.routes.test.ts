@@ -8,6 +8,7 @@ import { cleanDatabase } from "./helpers";
 import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
 import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
 import { __resetCheckoutRateLimitForTests } from "../src/routes/checkout.routes";
+import { applyPaymentEvent } from "../src/lib/payment/paymentService";
 
 // Mesmo padrão de tests/paymentService.test.ts/orderTotals.test.ts: Melhor
 // Envio configurada via env mutável + fetch mockado (ViaCEP + Melhor
@@ -161,6 +162,31 @@ describe("POST /api/checkout", () => {
     expect(res.body).toEqual({ error: "peca_indisponivel", productId: product.id });
     // Não reaproveita/vaza o motivo interno (already_reserved) na resposta.
     expect(res.body.reason).toBeUndefined();
+  });
+
+  it("peça já paga (pagamento aprovado antes): 409 peca_indisponivel num SEGUNDO checkout — reproduz o bug fix/peca-vendida-apos-pagamento (venda duplicada de peça única)", async () => {
+    const product = await makeProduct(500);
+
+    const firstCheckout = await request(app).post("/api/checkout").send(buildPayload(product.id));
+    expect(firstCheckout.status).toBe(200);
+
+    const firstOrder = await prisma.order.findUniqueOrThrow({ where: { publicToken: firstCheckout.body.orderId } });
+    const payment = await prisma.payment.findFirstOrThrow({ where: { orderId: firstOrder.id } });
+    await applyPaymentEvent({
+      provider: payment.provider,
+      providerPaymentId: payment.providerPaymentId!,
+      status: "approved",
+      eventId: "evt-pago-antes",
+      occurredAt: new Date(),
+    });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: firstOrder.id } })).status).toBe("pago");
+
+    const secondCheckout = await request(app).post("/api/checkout").send(buildPayload(product.id));
+
+    expect(secondCheckout.status).toBe(409);
+    expect(secondCheckout.body).toEqual({ error: "peca_indisponivel", productId: product.id });
+    // Nenhum segundo Pix/Payment foi criado para a peça já vendida.
+    expect(await prisma.payment.count({ where: { orderId: { not: firstOrder.id } } })).toBe(0);
   });
 
   it("tudo ou nada: 2 peças, a segunda indisponível — a primeira é liberada de volta", async () => {
