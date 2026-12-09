@@ -12,6 +12,8 @@ import { Catalog } from "./pages/Catalog";
 import { ProductDetail } from "./pages/ProductDetail";
 import { Cart } from "./pages/Cart";
 import { Checkout } from "./pages/Checkout";
+import { CheckoutPayment } from "./pages/CheckoutPayment";
+import { CheckoutPix } from "./pages/CheckoutPix";
 import { Privacy } from "./pages/Privacy";
 import { ExchangePolicy } from "./pages/ExchangePolicy";
 import { SaleTerms } from "./pages/SaleTerms";
@@ -20,6 +22,7 @@ import { ConsentBanner } from "./components/ConsentBanner";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RouteTracker } from "./components/RouteTracker";
 import { ToastProvider } from "./components/Toast";
+import { PaymentsGate } from "./components/payments/PaymentsGate";
 import { CartProvider } from "./lib/cart";
 import { ConsentProvider } from "./lib/consent";
 import { ExchangeRateProvider } from "./lib/exchangeRate";
@@ -39,6 +42,22 @@ export default function App() {
                 <Route path="/catalogo/:slugComId" element={<ProductDetail />} />
                 <Route path="/carrinho" element={<Cart />} />
                 <Route path="/finalizar" element={<Checkout />} />
+                <Route
+                  path="/checkout"
+                  element={
+                    <PaymentsGate>
+                      <CheckoutPayment />
+                    </PaymentsGate>
+                  }
+                />
+                <Route
+                  path="/checkout/:orderId"
+                  element={
+                    <PaymentsGate>
+                      <CheckoutPix />
+                    </PaymentsGate>
+                  }
+                />
                 <Route path="/privacidade" element={<Privacy />} />
                 <Route path="/troca-e-devolucao" element={<ExchangePolicy />} />
                 <Route path="/termos-de-venda" element={<SaleTerms />} />

@@ -30,6 +30,7 @@ import type {
 import type { PostalCodeLookup, ShippingQuoteRequest, ShippingQuoteResult } from "./shipping/types";
 import type { NewEntry } from "./imageStaging";
 import { rawFormFields } from "./treatmentRequest";
+import type { CheckoutRequest, CheckoutResult, CheckoutStatusResult } from "./payments/types";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -158,6 +159,15 @@ export const api = {
     // Seguro opcional (feat/seguro-opcional) — null quando não se aplica.
     shippingInsurance?: { included: boolean; valueBRL: number | null } | null;
   }) => request<CreateOrderResult>("/api/orders", { method: "POST", body: JSON.stringify(data) }),
+
+  // Checkout com pagamento (Pix, provedor fake) — feat/pagamento-checkout-api
+  // (backend) / feat/pagamento-checkout-frontend. Atrás de VITE_PAYMENTS_ENABLED
+  // no frontend E de PAYMENTS_ENABLED no backend; ver lib/payments/flags.ts.
+  createCheckout: (data: CheckoutRequest) => request<CheckoutResult>("/api/checkout", { method: "POST", body: JSON.stringify(data) }),
+  // orderId aqui é o publicToken (nunca o id interno do Order) — ver
+  // lib/payments/session.ts.
+  getCheckoutStatus: (orderId: string) => request<CheckoutStatusResult>(`/api/checkout/${orderId}/status`),
+
   createProduct: (data: Record<string, unknown>) =>
     request<Product>("/api/products", { method: "POST", body: JSON.stringify(data) }),
   updateProduct: (id: string, data: Record<string, unknown>) =>
