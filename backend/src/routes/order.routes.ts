@@ -4,6 +4,8 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { createOrderSchema } from "../schemas/order.schema";
 import { prisma } from "../lib/prisma";
 import { notifyNewOrderInBackground } from "../lib/orderNotification";
+import { HttpError } from "../middleware/errorHandler";
+import { isAvailableForReservation } from "../lib/reservation/reservationService";
 
 export const orderRouter = Router();
 
@@ -19,6 +21,26 @@ orderRouter.post(
   asyncHandler(async (req, res) => {
     const data = createOrderSchema.parse(req.body);
     const shippingInsurance = data.shippingInsurance ?? null;
+
+    // Peça vendida (pelo Pix do site ou pelo próprio WhatsApp — admin
+    // desativa manualmente) vira active:false (fix/peca-vendida-apos-
+    // pagamento) — mesmo sinal que reservePiece já usa no checkout de
+    // pagamento. ANTES de gravar: tudo ou nada, qualquer peça do pedido já
+    // vendida recusa o pedido inteiro. Produto não encontrado NÃO bloqueia
+    // aqui (nunca bloqueou — esta rota sempre confiou no snapshot de itens
+    // mandado pelo cliente, ver comentário abaixo; só a disponibilidade de
+    // um produto que EXISTE é checada).
+    const products = await prisma.product.findMany({
+      where: { id: { in: data.items.map((item) => item.productId) } },
+      select: { id: true, active: true, trackStock: true, stockQty: true },
+    });
+    const productById = new Map(products.map((p) => [p.id, p]));
+    for (const item of data.items) {
+      const product = productById.get(item.productId);
+      if (product && !isAvailableForReservation(product)) {
+        throw new HttpError(409, "peca_vendida");
+      }
+    }
 
     let orderId: string | null = null;
     try {

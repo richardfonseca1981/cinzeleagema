@@ -90,6 +90,63 @@ describe("Order routes", () => {
     }
   });
 
+  describe("peça vendida/indisponível (fix/peca-vendida-apos-pagamento)", () => {
+    async function makeProduct(overrides: Partial<{ active: boolean; trackStock: boolean; stockQty: number | null }> = {}) {
+      return prisma.product.create({
+        data: {
+          name: "Peça de teste",
+          slug: `peca-teste-${Math.random().toString(36).slice(2)}`,
+          price: 500,
+          weightGrams: 100,
+          sizeCm: 5,
+          active: overrides.active ?? true,
+          trackStock: overrides.trackStock ?? false,
+          stockQty: overrides.stockQty,
+        },
+      });
+    }
+
+    it("peça já vendida (active:false, ex.: Pix aprovado antes) — reproduz o bug: WhatsApp também recusava vender de novo. Agora 409 peca_vendida, nada gravado", async () => {
+      const product = await makeProduct({ active: false });
+
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, items: [{ ...validPayload.items[0], productId: product.id }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: "peca_vendida" });
+      expect(await prisma.order.count()).toBe(0);
+    });
+
+    it("estoque zerado (trackStock=true, stockQty=0): mesma recusa, mesma mensagem (reaproveita isAvailableForReservation)", async () => {
+      const product = await makeProduct({ trackStock: true, stockQty: 0 });
+
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, items: [{ ...validPayload.items[0], productId: product.id }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: "peca_vendida" });
+    });
+
+    it("peça ativa e disponível: cria o pedido normalmente (nada muda para o caso comum)", async () => {
+      const product = await makeProduct();
+
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, items: [{ ...validPayload.items[0], productId: product.id }] });
+
+      expect(res.status).toBe(200);
+      expect(typeof res.body.orderId).toBe("string");
+    });
+
+    it("productId que não existe no banco: NÃO bloqueia (nunca bloqueou — contrato antigo preservado, só a disponibilidade de peça EXISTENTE é checada)", async () => {
+      const res = await request(app).post("/api/orders").send(validPayload); // validPayload usa um productId fictício
+
+      expect(res.status).toBe(200);
+    });
+  });
+
   describe("shippingInsurance (feat/seguro-opcional)", () => {
     it("aceita o payload sem shippingInsurance (campo opcional, contrato antigo preservado)", async () => {
       const res = await request(app).post("/api/orders").send(validPayload);
