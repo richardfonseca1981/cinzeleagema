@@ -243,6 +243,75 @@ describe("Product routes", () => {
     expect(res.body.active).toBe(true);
   });
 
+  it("desativa uma peça já exportada para o Mercado Livre: dispara o alerta mlPauseAlertAt (feat/exportar-mercado-livre)", async () => {
+    const product = await prisma.product.create({
+      data: {
+        name: "Peça já no ML",
+        slug: "peca-ja-no-ml",
+        price: 10,
+        categoryId: categoryWithoutSubId,
+        mlExportedAt: new Date(),
+      },
+    });
+
+    const res = await request(app).patch(`/api/products/${product.id}/deactivate`).set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    const saved = await prisma.product.findUnique({ where: { id: product.id } });
+    expect(saved?.mlPauseAlertAt).not.toBeNull();
+  });
+
+  it("desativa uma peça NUNCA exportada para o ML: não dispara nenhum alerta", async () => {
+    const product = await prisma.product.create({
+      data: { name: "Peça nunca exportada", slug: "peca-nunca-exportada", price: 10, categoryId: categoryWithoutSubId },
+    });
+
+    await request(app).patch(`/api/products/${product.id}/deactivate`).set("Authorization", `Bearer ${token}`);
+
+    const saved = await prisma.product.findUnique({ where: { id: product.id } });
+    expect(saved?.mlPauseAlertAt).toBeNull();
+  });
+
+  it("desativar de novo uma peça já alertada não reseta o timestamp do alerta original (idempotente)", async () => {
+    const firstAlert = new Date(Date.now() - 60_000);
+    const product = await prisma.product.create({
+      data: {
+        name: "Peça já alertada",
+        slug: "peca-ja-alertada",
+        price: 10,
+        categoryId: categoryWithoutSubId,
+        mlExportedAt: new Date(),
+        mlPauseAlertAt: firstAlert,
+      },
+    });
+
+    await request(app).patch(`/api/products/${product.id}/deactivate`).set("Authorization", `Bearer ${token}`);
+
+    const saved = await prisma.product.findUnique({ where: { id: product.id } });
+    expect(saved?.mlPauseAlertAt?.getTime()).toBe(firstAlert.getTime());
+  });
+
+  it("'Vendida no ML': desativa a peça no site e limpa o alerta de pausar anúncio", async () => {
+    const product = await prisma.product.create({
+      data: {
+        name: "Peça vendida na ML",
+        slug: "peca-vendida-na-ml",
+        price: 10,
+        categoryId: categoryWithoutSubId,
+        mlExportedAt: new Date(),
+        mlPauseAlertAt: new Date(),
+      },
+    });
+
+    const res = await request(app).patch(`/api/products/${product.id}/sold-on-ml`).set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.active).toBe(false);
+    const saved = await prisma.product.findUnique({ where: { id: product.id } });
+    expect(saved?.active).toBe(false);
+    expect(saved?.mlPauseAlertAt).toBeNull();
+  });
+
   it("filters products by categoryId", async () => {
     await prisma.product.create({
       data: {
@@ -524,10 +593,24 @@ describe("Product routes", () => {
       expect(res.body.slug).toBe("esmeralda-completa");
 
       // GET é a rota pública: nunca traz os campos de identificação por IA
-      // (ver describe "Identificação de catálogo por IA" mais abaixo), por
-      // isso comparamos sem eles em vez de bater o objeto inteiro.
-      const { identificationPt, identificationEn, identificationConfidence, identificationTreatment, identificationNote, ...publicFields } =
-        res.body;
+      // nem os da exportação Mercado Livre (feat/exportar-mercado-livre, ver
+      // describe "Identificação de catálogo por IA" e product.routes.ts
+      // PUBLIC_OMIT_FIELDS), por isso comparamos sem eles em vez de bater o
+      // objeto inteiro.
+      const {
+        identificationPt,
+        identificationEn,
+        identificationConfidence,
+        identificationTreatment,
+        identificationNote,
+        color,
+        gemstoneName,
+        shape,
+        cutTreatment,
+        mlExportedAt,
+        mlPauseAlertAt,
+        ...publicFields
+      } = res.body;
 
       const fetched = await request(app).get(`/api/products/${res.body.id}`);
       expect(fetched.body).toMatchObject(publicFields);

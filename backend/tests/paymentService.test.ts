@@ -306,6 +306,36 @@ describe("applyPaymentEvent", () => {
     expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).active).toBe(false);
   });
 
+  it("approved: peça já exportada para o Mercado Livre (mlExportedAt) dispara o alerta de pausar anúncio (feat/exportar-mercado-livre)", async () => {
+    const { product, payment } = await setupPendingPayment();
+    await prisma.product.update({ where: { id: product.id }, data: { mlExportedAt: new Date() } });
+
+    await applyPaymentEvent(approvedEvent(payment));
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).mlPauseAlertAt).not.toBeNull();
+  });
+
+  it("approved: peça NUNCA exportada para o ML não dispara nenhum alerta", async () => {
+    const { product, payment } = await setupPendingPayment();
+
+    await applyPaymentEvent(approvedEvent(payment));
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).mlPauseAlertAt).toBeNull();
+  });
+
+  it("approved repetido (webhook duplicado) numa peça já alertada: não reseta o timestamp do alerta original", async () => {
+    const { product, payment } = await setupPendingPayment();
+    await prisma.product.update({ where: { id: product.id }, data: { mlExportedAt: new Date() } });
+
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+    const firstAlert = (await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).mlPauseAlertAt;
+
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+    const secondAlert = (await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).mlPauseAlertAt;
+
+    expect(secondAlert?.getTime()).toBe(firstAlert?.getTime());
+  });
+
   it("rejected: Payment->rejected, Order->cancelado, Reservation->RELEASED", async () => {
     const { order, reservation, payment } = await setupPendingPayment();
 

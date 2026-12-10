@@ -25,6 +25,7 @@ import { productBulkCategoryRouter } from "./routes/productBulkCategory.routes";
 import { productCategoryExportRouter } from "./routes/productCategoryExport.routes";
 import { checkoutRouter } from "./routes/checkout.routes";
 import { paymentWebhookRouter } from "./routes/paymentWebhook.routes";
+import { mlExportRouter } from "./routes/mlExport.routes";
 
 export function createApp() {
   const app = express();
@@ -58,6 +59,7 @@ export function createApp() {
   app.use("/api/shipping", shippingRouter);
   app.use("/api/admin/shipping", shippingAdminRouter);
   app.use("/api/admin/catalog", catalogJobRouter);
+  app.use("/api/admin/mercadolivre", mlExportRouter);
   app.use("/api/admin/categories", categoryAdminRouter);
   app.use("/api/products", productRouter);
   app.use("/api/orders", orderRouter);

@@ -17,6 +17,7 @@ export async function cleanDatabase() {
   await prisma.category.deleteMany();
   await prisma.adminUser.deleteMany();
   await prisma.adminActionLog.deleteMany();
+  await prisma.mlTemplate.deleteMany();
 }
 
 export function generateTestToken(overrides: Partial<{ sub: string; username: string; role: string }> = {}) {
