@@ -39,6 +39,23 @@ describe("computeMlPendency", () => {
     }
   });
 
+  // Regressão: produção tem os nomes de categoria em CAIXA ALTA
+  // ("PEDRAS BRUTAS" etc., diferente do Title Case do seed local) — a
+  // comparação sensível a maiúsculas marcava essas peças como "categoria
+  // não suportada" por engano (ver mlCategoryScope.test.ts para a cobertura
+  // direta de isCategorySupportedForMl).
+  it("categorias suportadas em CAIXA ALTA (valores reais de produção): nenhuma pendência de categoria", () => {
+    for (const name of ["PEDRAS BRUTAS", "PEDRAS POLIDAS", "BIG", "FORMAS"]) {
+      const result = computeMlPendency(makeProduct({ category: { name } }));
+      expect(result.reasons.some((r) => r.code === "categoria_nao_suportada")).toBe(false);
+    }
+  });
+
+  it("categoria não suportada em CAIXA ALTA ('HOMEDECOR'): continua bloqueando", () => {
+    const result = computeMlPendency(makeProduct({ category: { name: "HOMEDECOR" } }));
+    expect(result.reasons).toEqual([{ code: "categoria_nao_suportada", message: "Categoria não suportada (HOMEDECOR)" }]);
+  });
+
   it("sem nome: pendência sem_nome (bloqueia o título, coluna obrigatória)", () => {
     const result = computeMlPendency(makeProduct({ name: null }));
     expect(result.reasons.map((r) => r.code)).toContain("sem_nome");
