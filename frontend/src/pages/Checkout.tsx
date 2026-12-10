@@ -196,6 +196,13 @@ export function Checkout() {
 
     let delivered = false;
     let orderId: string | null = null;
+    // true só quando POST /api/orders de fato respondeu OK — nunca quando
+    // cai no catch (409 peca_vendida/peca_reservada, ou qualquer outra
+    // falha de rede/servidor). Separado de "delivered" (que é sempre false
+    // hoje, FluxioDesk removido — ver CONTEXT.md) porque o generate_lead do
+    // fallback WhatsApp abaixo precisa saber que o pedido foi REGISTRADO de
+    // verdade, não só que caiu no fallback.
+    let orderCreatedOk = false;
     try {
       const result = await api.createOrder({
         customerName,
@@ -206,6 +213,7 @@ export function Checkout() {
       });
       delivered = result.delivered;
       orderId = result.orderId ?? null;
+      orderCreatedOk = true;
     } catch (err) {
       // Peça vendida (fix/peca-vendida-apos-pagamento): única exceção que
       // NUNCA cai no fallback de WhatsApp — mandar essa mensagem pro cliente
@@ -248,7 +256,17 @@ export function Checkout() {
       }
       clear();
       setSentVia("whatsapp");
-      trackEvent("generate_lead", { method: "whatsapp", value: totalEstimate, currency: "BRL", shipping_insurance: insuranceAnalyticsValue });
+      // Só quando o pedido foi REGISTRADO de verdade (POST /api/orders OK) —
+      // nunca em pedido recusado (409 peca_vendida/peca_reservada, tratado
+      // acima com um return antecipado) nem em qualquer outra falha que
+      // ainda abre o WhatsApp no fallback de sempre. Mesmo helper/mecanismo
+      // de consentimento do whatsapp_click (trackEvent -> gtag, sem gate
+      // próprio — "sem consentimento, não envia" é o Consent Mode v2 do
+      // Google, nunca uma checagem nossa). Nunca inclui dado pessoal (nome/
+      // telefone/e-mail/CPF/endereço).
+      if (orderCreatedOk) {
+        trackEvent("generate_lead", { value: totalEstimate, currency: "BRL", origin: "carrinho_whatsapp" });
+      }
     }
 
     setSending(false);
