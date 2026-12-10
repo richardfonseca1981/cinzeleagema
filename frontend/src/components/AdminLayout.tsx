@@ -1,17 +1,29 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import logo from "../assets/logo-topo.webp";
 import { clearSession, getSession } from "../lib/auth";
+import { api } from "../lib/api";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const session = getSession();
+  const [pauseAlertCount, setPauseAlertCount] = useState(0);
 
   useEffect(() => {
     document.title = "Cinzel e a Gema Admin";
   }, []);
+
+  // Contagem do alerta "pausar anúncio no ML" (feat/exportar-mercado-livre) —
+  // só no menu, sem polling: um refresh da página já é o suficiente para
+  // este aviso, que não é tão urgente quanto um pedido novo.
+  useEffect(() => {
+    api
+      .getMlPauseAlerts()
+      .then((res) => setPauseAlertCount(res.items.length))
+      .catch(() => setPauseAlertCount(0));
+  }, [location.pathname]);
 
   function handleLogout() {
     clearSession();
@@ -20,6 +32,7 @@ export function AdminLayout() {
 
   const isProductsSection = location.pathname.startsWith("/admin/produtos");
   const isCatalogSection = location.pathname.startsWith("/admin/catalogo");
+  const isMercadoLivreSection = location.pathname.startsWith("/admin/mercado-livre");
   const isShippingSection = location.pathname.startsWith("/admin/frete");
   const isUsersSection = location.pathname.startsWith("/admin/usuarios");
 
@@ -46,6 +59,17 @@ export function AdminLayout() {
             }`}
           >
             Catálogo PDF
+          </Link>
+          <Link
+            to="/admin/mercado-livre"
+            className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+              isMercadoLivreSection ? "bg-white/15 text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            Mercado Livre
+            {pauseAlertCount > 0 && (
+              <span className="rounded-full bg-[#F59E0B] px-2 py-0.5 text-xs font-semibold text-[#010B1A]">{pauseAlertCount}</span>
+            )}
           </Link>
           <Link
             to="/admin/frete"
