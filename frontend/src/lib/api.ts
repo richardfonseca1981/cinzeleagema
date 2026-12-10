@@ -18,6 +18,12 @@ import type {
   ColorEnhanceLevel,
   CreateOrderResult,
   IdentificationProposal,
+  MlCutTreatment,
+  MlFieldSuggestion,
+  MlGenerateResult,
+  MlPauseAlertItem,
+  MlPreviewItem,
+  MlTemplateStatus,
   PhotoTreatmentPreviewResult,
   PhotoTreatmentRawPreviewResult,
   Product,
@@ -267,6 +273,35 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ moveAffectedToUncategorized }),
     }),
+
+  // Exportação para o Mercado Livre (feat/exportar-mercado-livre, PR B) —
+  // tela /admin/mercado-livre. Upload/download do modelo/planilha são
+  // funções separadas abaixo (multipart/blob, mesmo padrão de
+  // uploadImageToR2/downloadCatalogJob).
+  getMlTemplateStatus: () => request<{ template: MlTemplateStatus | null }>("/api/admin/mercadolivre/template"),
+  getMlPreview: (productIds: string[], overrides?: Record<string, { title?: string | null; description?: string | null }>) =>
+    request<{ items: MlPreviewItem[] }>("/api/admin/mercadolivre/preview", {
+      method: "POST",
+      body: JSON.stringify({ productIds, overrides }),
+    }),
+  getMlSuggestions: (productIds: string[]) =>
+    request<{ suggestions: Record<string, MlFieldSuggestion> }>("/api/admin/mercadolivre/suggestions", {
+      method: "POST",
+      body: JSON.stringify({ productIds }),
+    }),
+  confirmMlFields: (
+    items: { productId: string; color: string | null; gemstoneName: string | null; shape: string | null; cutTreatment: MlCutTreatment | null }[]
+  ) => request<{ updated: number }>("/api/admin/mercadolivre/fields", { method: "PATCH", body: JSON.stringify({ items }) }),
+  generateMlExport: (data: {
+    productIds: string[];
+    listingType: "Clássico" | "Premium";
+    force?: boolean;
+    overrides?: Record<string, { title?: string | null; description?: string | null }>;
+  }) => request<MlGenerateResult>("/api/admin/mercadolivre/generate", { method: "POST", body: JSON.stringify(data) }),
+  markMlExported: (productIds: string[]) =>
+    request<{ updated: number }>("/api/admin/mercadolivre/mark-exported", { method: "POST", body: JSON.stringify({ productIds }) }),
+  getMlPauseAlerts: () => request<{ items: MlPauseAlertItem[] }>("/api/admin/mercadolivre/pause-alerts"),
+  markSoldOnMl: (productId: string) => request<Product>(`/api/products/${productId}/sold-on-ml`, { method: "PATCH" }),
 };
 
 // Versão stateless do tratamento por IA, para fotos staged (sem productId/
@@ -432,6 +467,57 @@ export async function uploadImageToR2(productId: string, entry: NewEntry): Promi
     throw new ApiError(res.status, body.error ?? "Falha ao enviar a foto", body.details);
   }
   return res.json();
+}
+
+// Sobe o modelo "Anunciar em massa" baixado da ML (multipart) — mesmo
+// padrão autenticado de uploadImageToR2 acima.
+export async function uploadMlTemplate(file: File): Promise<MlTemplateStatus> {
+  const session = getSession();
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_URL}/api/admin/mercadolivre/template`, {
+    method: "POST",
+    headers: session ? { Authorization: `Bearer ${session.token}` } : {},
+    body: formData,
+  });
+
+  if (res.status === 401) {
+    clearSession();
+    window.location.href = "/admin";
+    throw new ApiError(401, "Sessão expirada");
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body.error ?? "Não foi possível subir o modelo", body.details);
+  }
+  return res.json();
+}
+
+// Baixa o .xlsx já gerado — mesmo padrão autenticado de downloadCatalogJob
+// (fetch+blob, o endpoint exige o token do admin).
+export async function downloadMlExport(batchId: string): Promise<{ blob: Blob; filename: string }> {
+  const session = getSession();
+
+  const res = await fetch(`${API_URL}/api/admin/mercadolivre/generate/${batchId}/download`, {
+    headers: session ? { Authorization: `Bearer ${session.token}` } : {},
+  });
+
+  if (res.status === 401) {
+    clearSession();
+    window.location.href = "/admin";
+    throw new ApiError(401, "Sessão expirada");
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body.error ?? "Não foi possível baixar a planilha", body.details);
+  }
+
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^"]+)"?/.exec(disposition);
+  const filename = match?.[1] ?? `mercadolivre-cinzel-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+  return { blob: await res.blob(), filename };
 }
 
 export { ApiError };
