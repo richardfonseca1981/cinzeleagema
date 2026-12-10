@@ -167,9 +167,50 @@ model Product {
   identificationTreatment  String? // 'NATURAL' | 'TINGIDA' | 'POSSIVEL_TINGIMENTO' | 'SEM_INDICIO'
   identificationNote       String? // Ressalva interna para o admin (não pública), ex.: "Aguardar laudo".
 
+  // Campos da exportação para o Mercado Livre (feat/exportar-mercado-livre) —
+  // nenhum preenchido por script/migration, só o admin confirmando uma
+  // sugestão de IA (texto, não visão) ou editando à mão (ver
+  // lib/mercadolivre/mlFieldSuggestion.ts). color usa, quando possível, um
+  // dos ~50 valores que o próprio modelo do ML aceita (coluna F); gemstoneName
+  // e shape são texto livre (ML aceita qualquer texto nessas colunas, ver
+  // achados do modelo); cutTreatment é 'Lapidado' | 'Em bruto' | null — eixo
+  // de LAPIDAÇÃO da peça, deliberadamente distinto de identificationTreatment
+  // acima (que é sobre tingimento/autenticidade, outro conceito).
+  color         String?
+  gemstoneName  String?
+  shape         String?
+  cutTreatment  String?
+
+  // Preenchido só quando a peça entra de fato num arquivo gerado para o ML
+  // (botão "Já subi no ML" — ver mlExport.routes.ts); null = nunca exportada.
+  mlExportedAt DateTime?
+
+  // Setado quando uma peça com mlExportedAt é vendida no site (Pix aprovado
+  // ou marcada vendida/desativada manualmente no admin) — dispara o alerta
+  // "pausar anúncio no Mercado Livre" na tela do admin. Limpo só pelo botão
+  // "Vendida no ML" (confirma que o anúncio foi tratado) — nunca por um
+  // script automático, para não escondido alertas antes do Felipe ver.
+  mlPauseAlertAt DateTime?
+
   @@index([categoryId])
   @@index([subcategoryId])
   @@index([sortOrder])
+}
+
+// Modelo (planilha "Anunciar em massa") baixado do Mercado Livre e enviado
+// pelo admin — feat/exportar-mercado-livre. O ML só aceita cada modelo
+// baixado em UM envio (ver mlTemplate.ts): usedAt fica null até a primeira
+// geração de verdade (preview NUNCA marca usedAt, só a geração que de fato
+// grava o .xlsx) e bloqueia novas gerações depois disso, salvo força
+// explícita do admin. "o modelo atual" é sempre o de uploadedAt mais recente
+// — não há campo "isActive" redundante.
+model MlTemplate {
+  id         String    @id @default(cuid())
+  uploadedAt DateTime  @default(now())
+  usedAt     DateTime?
+  r2Key      String
+  sheetName  String
+  createdAt  DateTime  @default(now())
 }
 
 model ProductImage {
