@@ -11,6 +11,7 @@ import {
   mlGenerateSchema,
   mlMarkExportedSchema,
   mlPendenciesSchema,
+  mlPreviewSchema,
   mlSuggestSchema,
 } from "../schemas/mercadolivre.schema";
 import { proposeMlFieldsBulk, saveMlFieldsBulk } from "../lib/mercadolivre/mlFieldSuggestion";
@@ -128,6 +129,38 @@ mlExportRouter.post(
   })
 );
 
+// --- Pré-visualização (miniatura, campos atuais, pendências) — uma única
+// chamada para a grade da tela do admin montar tudo que precisa por peça.
+
+mlExportRouter.post(
+  "/preview",
+  asyncHandler(async (req, res) => {
+    const { productIds, overrides } = mlPreviewSchema.parse(req.body);
+    const products = await prisma.product.findMany({ where: { id: { in: productIds } }, select: ML_PRODUCT_SELECT });
+
+    const overridesByProductId = Object.fromEntries(
+      Object.entries(overrides).map(([id, o]) => [id, { title: o.title, description: o.description }])
+    );
+    const pendencies = computeMlPendencies(products.map(toPendencyInput), overridesByProductId);
+    const pendencyByProductId = new Map(pendencies.map((p) => [p.productId, p]));
+
+    const items = products.map((product) => ({
+      productId: product.id,
+      name: product.name,
+      thumbnailUrl: product.images[0]?.url ?? null,
+      price: product.price !== null ? product.price.toString() : null,
+      color: product.color,
+      gemstoneName: product.gemstoneName,
+      shape: product.shape,
+      cutTreatment: product.cutTreatment,
+      blocking: pendencyByProductId.get(product.id)?.blocking ?? false,
+      reasons: pendencyByProductId.get(product.id)?.reasons ?? [],
+    }));
+
+    res.json({ items });
+  })
+);
+
 // --- Gerar o .xlsx (só entram peças sem pendência bloqueante) -----------
 
 mlExportRouter.post(
@@ -192,6 +225,20 @@ mlExportRouter.get(
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     fs.createReadStream(batch.filePath).pipe(res);
+  })
+);
+
+// --- Alerta de "pausar anúncio no ML" (peças exportadas e vendidas no site) ---
+
+mlExportRouter.get(
+  "/pause-alerts",
+  asyncHandler(async (_req, res) => {
+    const items = await prisma.product.findMany({
+      where: { mlPauseAlertAt: { not: null } },
+      select: { id: true, name: true, sku: true, mlExportedAt: true, mlPauseAlertAt: true },
+      orderBy: { mlPauseAlertAt: "asc" },
+    });
+    res.json({ items });
   })
 );
 

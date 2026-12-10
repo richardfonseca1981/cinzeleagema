@@ -129,6 +129,76 @@ describe("Mercado Livre export — pendências", () => {
   });
 });
 
+describe("Mercado Livre export — pré-visualização (/preview)", () => {
+  it("devolve miniatura, campos atuais e pendências por peça numa única chamada", async () => {
+    const category = await makeCategory("Pedras Brutas");
+    const product = await makeProduct({
+      categoryId: category.id,
+      name: "Ametista Lapidada",
+      color: "Violeta",
+      gemstoneName: "Ametista",
+      shape: "Ponta bruta",
+      cutTreatment: "Lapidado",
+    });
+    await prisma.productImage.create({ data: { productId: product.id, url: "https://cdn.example.com/foto.webp", key: "k1" } });
+
+    const res = await request(app).post("/api/admin/mercadolivre/preview").set(authHeader).send({ productIds: [product.id] });
+
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([
+      {
+        productId: product.id,
+        name: "Ametista Lapidada",
+        thumbnailUrl: "https://cdn.example.com/foto.webp",
+        price: "500",
+        color: "Violeta",
+        gemstoneName: "Ametista",
+        shape: "Ponta bruta",
+        cutTreatment: "Lapidado",
+        blocking: false,
+        reasons: [],
+      },
+    ]);
+  });
+
+  it("peça com pendência: reasons preenchido e blocking true, mesmo assim aparece no preview (não é filtrada)", async () => {
+    const product = await makeProduct({ color: null });
+
+    const res = await request(app).post("/api/admin/mercadolivre/preview").set(authHeader).send({ productIds: [product.id] });
+
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].blocking).toBe(true);
+    expect(res.body.items[0].reasons.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Mercado Livre export — alerta de pausar anúncio (/pause-alerts)", () => {
+  it("lista só peças com mlPauseAlertAt preenchido, mais antigas primeiro", async () => {
+    const older = await makeProduct({
+      name: "Peça alertada há mais tempo",
+      mlExportedAt: new Date(),
+      mlPauseAlertAt: new Date(Date.now() - 60_000),
+    });
+    const newer = await makeProduct({
+      name: "Peça alertada agora",
+      mlExportedAt: new Date(),
+      mlPauseAlertAt: new Date(),
+    });
+    await makeProduct({ name: "Peça sem alerta" });
+
+    const res = await request(app).get("/api/admin/mercadolivre/pause-alerts").set(authHeader);
+
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual([older.id, newer.id]);
+  });
+
+  it("sem nenhuma peça alertada: lista vazia", async () => {
+    await makeProduct();
+    const res = await request(app).get("/api/admin/mercadolivre/pause-alerts").set(authHeader);
+    expect(res.body.items).toEqual([]);
+  });
+});
+
 describe("Mercado Livre export — sugestão e confirmação de campos", () => {
   it("propõe cor/pedra/forma/tratamento via IA (texto, sem foto) e devolve por peça", async () => {
     const product = await makeProduct({ color: null, gemstoneName: null, name: "Esfera de Citrino Natural" });
