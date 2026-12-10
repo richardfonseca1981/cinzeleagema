@@ -202,6 +202,16 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
             const items = parseOrderItems(order.items);
             for (const item of items) {
               await tx.product.updateMany({ where: { id: item.productId }, data: { active: false } });
+              // Peça já exportada para o Mercado Livre (feat/exportar-
+              // mercado-livre) e agora vendida pelo site: dispara o alerta
+              // "pausar anúncio no Mercado Livre" — mesma regra usada em
+              // product.routes.ts (/deactivate). Where com mlPauseAlertAt:
+              // null evita reatualizar o timestamp numa reentrega do
+              // webhook (idempotente).
+              await tx.product.updateMany({
+                where: { id: item.productId, mlExportedAt: { not: null }, mlPauseAlertAt: null },
+                data: { mlPauseAlertAt: new Date() },
+              });
             }
           } else if (order.status !== "pago") {
             // CASO CRÍTICO: o provedor aprovou o Pix, mas o pedido já saiu

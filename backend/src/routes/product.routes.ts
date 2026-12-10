@@ -36,9 +36,20 @@ const IDENTIFICATION_FIELDS = [
   "identificationNote",
 ] as const;
 
-function omitIdentification<T extends Record<string, unknown>>(product: T): Omit<T, (typeof IDENTIFICATION_FIELDS)[number]> {
+// Mesmo princípio acima, para os campos da exportação Mercado Livre
+// (feat/exportar-mercado-livre): color/gemstoneName/shape/cutTreatment são
+// curadoria interna para o anúncio da ML (sem uso definido no site público
+// ainda) e mlExportedAt/mlPauseAlertAt NUNCA podem vazar publicamente — um
+// comprador não deve saber que uma peça está (ou não) anunciada em outro
+// canal. O admin lê esses campos pelas rotas autenticadas de
+// mlExport.routes.ts, nunca por aqui.
+const ML_EXPORT_FIELDS = ["color", "gemstoneName", "shape", "cutTreatment", "mlExportedAt", "mlPauseAlertAt"] as const;
+
+const PUBLIC_OMIT_FIELDS = [...IDENTIFICATION_FIELDS, ...ML_EXPORT_FIELDS] as const;
+
+function omitIdentification<T extends Record<string, unknown>>(product: T): Omit<T, (typeof PUBLIC_OMIT_FIELDS)[number]> {
   const clone = { ...product };
-  for (const field of IDENTIFICATION_FIELDS) delete clone[field];
+  for (const field of PUBLIC_OMIT_FIELDS) delete clone[field];
   return clone;
 }
 
@@ -327,9 +338,41 @@ productRouter.patch(
   "/:id/deactivate",
   requireAuth,
   asyncHandler(async (req, res) => {
+    const existing = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      select: { mlExportedAt: true, mlPauseAlertAt: true },
+    });
+    if (!existing) throw new HttpError(404, "Produto não encontrado");
+
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: { active: false },
+      data: {
+        active: false,
+        // Peça já exportada para o ML (feat/exportar-mercado-livre) e sem
+        // alerta pendente ainda: dispara o aviso "pausar anúncio no Mercado
+        // Livre" — mesma regra do Pix aprovado em paymentService.ts.
+        // Idempotente: reaplicar /deactivate numa peça já alertada não
+        // reseta o timestamp do alerta original.
+        ...(existing.mlExportedAt && !existing.mlPauseAlertAt ? { mlPauseAlertAt: new Date() } : {}),
+      },
+      include: PRODUCT_INCLUDE,
+    });
+    res.json(product);
+  })
+);
+
+// "Vendida no ML" (feat/exportar-mercado-livre): a peça foi vendida no
+// próprio Mercado Livre, não no site — desativa aqui (mesmo sinal de sempre,
+// active:false) e limpa o alerta de pausar anúncio (não há mais nada para
+// pausar: a venda já aconteceu, só falta tirar do site, que é exatamente o
+// que esta rota faz).
+productRouter.patch(
+  "/:id/sold-on-ml",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const product = await prisma.product.update({
+      where: { id: req.params.id },
+      data: { active: false, mlPauseAlertAt: null },
       include: PRODUCT_INCLUDE,
     });
     res.json(product);
