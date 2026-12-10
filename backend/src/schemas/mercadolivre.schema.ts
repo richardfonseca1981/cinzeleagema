@@ -17,6 +17,12 @@ export const mlPendenciesSchema = z.object({
   overrides: z.record(z.string(), mlOverrideSchema).optional().default({}),
 });
 
+// Mesmo shape de mlPendenciesSchema — endpoint próprio (POST /preview) só
+// agrega, além das pendências, os dados que a grade de pré-visualização do
+// admin precisa mostrar (miniatura, nome, campos atuais), para a tela não
+// precisar de uma segunda chamada por peça.
+export const mlPreviewSchema = mlPendenciesSchema;
+
 export const mlColorSchema = z.enum(ML_COLOR_OPTIONS);
 export const mlCutTreatmentSchema = z.enum(["Lapidado", "Em bruto"]);
 

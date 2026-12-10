@@ -361,3 +361,68 @@ export interface CatalogOptionsCategory {
   name: string;
   count: number;
 }
+
+// Exportação para o Mercado Livre (feat/exportar-mercado-livre) — sem
+// publicação automática, sem API: o admin gera e baixa a planilha
+// "Anunciar em massa" e sobe ela mesmo no Mercado Livre.
+export type MlCutTreatment = "Lapidado" | "Em bruto";
+
+export interface MlPendencyReason {
+  code: string;
+  message: string;
+}
+
+// POST /api/admin/mercadolivre/preview — uma linha por peça selecionada,
+// com tudo que a grade de pré-visualização do admin precisa (nunca inclui
+// peça não encontrada; essas só aparecem em "skipped" na geração).
+export interface MlPreviewItem {
+  productId: string;
+  name: string | null;
+  thumbnailUrl: string | null;
+  price: string | null;
+  color: string | null;
+  gemstoneName: string | null;
+  shape: string | null;
+  cutTreatment: MlCutTreatment | null;
+  blocking: boolean;
+  reasons: MlPendencyReason[];
+}
+
+// POST /api/admin/mercadolivre/suggestions — sugestão por IA (texto, nunca
+// foto) a confirmar/editar antes de gravar; qualquer campo pode vir null
+// (sem sugestão possível, ex.: IA indisponível ou sem indício suficiente).
+export interface MlFieldSuggestion {
+  color: string | null;
+  gemstoneName: string | null;
+  shape: string | null;
+  cutTreatment: MlCutTreatment | null;
+}
+
+export interface MlTemplateStatus {
+  id: string;
+  uploadedAt: string;
+  usedAt: string | null;
+  sheetName: string;
+}
+
+export interface MlGenerateSkippedItem {
+  productId: string;
+  reasons: MlPendencyReason[];
+}
+
+export interface MlGenerateResult {
+  batchId: string;
+  includedProductIds: string[];
+  skipped: MlGenerateSkippedItem[];
+}
+
+// GET /api/admin/mercadolivre/pause-alerts — peças já exportadas e vendidas
+// no site (Pix aprovado ou desativação manual), ainda sem confirmação de
+// que o anúncio no Mercado Livre foi pausado.
+export interface MlPauseAlertItem {
+  id: string;
+  name: string | null;
+  sku: string | null;
+  mlExportedAt: string;
+  mlPauseAlertAt: string;
+}
