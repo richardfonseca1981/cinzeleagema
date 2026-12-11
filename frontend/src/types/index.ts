@@ -426,3 +426,37 @@ export interface MlPauseAlertItem {
   mlExportedAt: string;
   mlPauseAlertAt: string;
 }
+
+// Mesmos 8 valores do enum OrderStatus (ver backend prisma/schema.prisma).
+export type OrderStatus =
+  | "criado"
+  | "aguardando_pagamento"
+  | "pago"
+  | "enviado"
+  | "entregue"
+  | "expirado"
+  | "cancelado"
+  | "reembolsado";
+
+// GET /api/admin/orders (feat/admin-pedidos-lista, PR 1) — lista somente
+// leitura, por isso só os campos necessários para a tabela: nunca endereço,
+// e-mail ou o documento sem máscara (isso só existirá no detalhe, PR 2).
+export interface AdminOrderListItem {
+  id: string;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  channel: string;
+  status: OrderStatus;
+  documentMasked: string | null;
+  total: number;
+  requiresManualReview: boolean;
+  manualReviewReason: string | null;
+}
+
+export interface AdminOrderListResponse {
+  items: AdminOrderListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
