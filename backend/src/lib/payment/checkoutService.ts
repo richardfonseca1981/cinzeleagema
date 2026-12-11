@@ -60,6 +60,12 @@ export async function createCheckout(input: CheckoutInput, now: Date = new Date(
       city: input.address.city,
       state: input.address.state,
       country: "BR",
+      // Distingue do pedido do WhatsApp (POST /api/orders, que nunca passa
+      // `channel` e cai no default "whatsapp") — sem isso, o filtro de canal
+      // da lista de pedidos do admin (feat/admin-pedidos-lista) não
+      // conseguia diferenciar as duas origens (achado da investigação do
+      // PR 2 de admin de pedidos).
+      channel: "pix",
       publicToken,
     },
   });
