@@ -3,6 +3,7 @@ import type {
   AdminSession,
   AdminShippingRate,
   AdminShippingSimulation,
+  AdminOrderDetail,
   AdminOrderListResponse,
   AdminShippingZone,
   AdminUserSummary,
@@ -190,6 +191,19 @@ export const api = {
   // Contador do menu: pedidos pagos que ainda não foram marcados como
   // enviados (ver GET /api/admin/orders/pending-shipment-count).
   getPendingShipmentCount: () => request<{ count: number }>("/api/admin/orders/pending-shipment-count"),
+  // Detalhe completo (feat/admin-pedidos-detalhe, PR 2) — e-mail/documento/
+  // endereço sem máscara, só nesta tela.
+  getOrder: (id: string) => request<AdminOrderDetail>(`/api/admin/orders/${id}`),
+  markOrderShipped: (id: string, trackingCode: string) =>
+    request<{ id: string; status: OrderStatus; trackingCode: string | null; shippedAt: string | null }>(
+      `/api/admin/orders/${id}/ship`,
+      { method: "PATCH", body: JSON.stringify({ trackingCode }) }
+    ),
+  updateOrderNotes: (id: string, internalNotes: string) =>
+    request<{ id: string; internalNotes: string | null }>(`/api/admin/orders/${id}/notes`, {
+      method: "PATCH",
+      body: JSON.stringify({ internalNotes }),
+    }),
 
   createProduct: (data: Record<string, unknown>) =>
     request<Product>("/api/products", { method: "POST", body: JSON.stringify(data) }),

@@ -460,3 +460,62 @@ export interface AdminOrderListResponse {
   page: number;
   pageSize: number;
 }
+
+// GET /api/admin/orders/:id (feat/admin-pedidos-detalhe, PR 2) — ao
+// contrário da lista, aqui SIM vem tudo sem máscara (e-mail, documento,
+// endereço). Pedido antigo do WhatsApp: todos os campos abaixo além de
+// id/createdAt/updatedAt/customerName/customerPhone/channel/status/
+// totalEstimate/items/requiresManualReview vêm null.
+export interface AdminOrderDetailItem {
+  productId: string | null;
+  name: string | null;
+  quantity: number | null;
+  unitPrice: number | null;
+}
+
+export interface AdminOrderPayment {
+  id: string;
+  provider: string;
+  method: string;
+  status: string;
+  amount: number;
+  createdAt: string;
+  paidAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface AdminOrderDetail {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  customerName: string;
+  customerPhone: string;
+  channel: string;
+  status: OrderStatus;
+  email: string | null;
+  document: string | null;
+  postalCode: string | null;
+  street: string | null;
+  addressNumber: string | null;
+  complement: string | null;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
+  country: string;
+  items: AdminOrderDetailItem[];
+  shippingInsurance: { included: boolean; valueBRL: number | null } | null;
+  totalEstimate: number;
+  itemsTotal: number | null;
+  shippingCost: number | null;
+  insuranceCost: number | null;
+  shippingService: string | null;
+  shippingDeadlineDays: number | null;
+  totalAmount: number | null;
+  trackingCode: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+  internalNotes: string | null;
+  requiresManualReview: boolean;
+  manualReviewReason: string | null;
+  payments: AdminOrderPayment[];
+}

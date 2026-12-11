@@ -24,3 +24,26 @@ export const listOrdersQuerySchema = z.object({
 });
 
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
+
+// PATCH /api/admin/orders/:id/ship (feat/admin-pedidos-detalhe, PR 2) —
+// trim tira espaços só (rastreio "   " nunca passa por min(1) depois do
+// trim); 100 é bem acima de qualquer código de rastreio real (Correios usa
+// 13, transportadoras privadas variam, mas nenhuma chega perto disso) —
+// só um teto contra abuso, não uma validação de formato.
+export const markOrderShippedSchema = z.object({
+  trackingCode: z
+    .string()
+    .trim()
+    .min(1, "Código de rastreio não pode ser vazio")
+    .max(100, "Código de rastreio muito longo (máximo 100 caracteres)"),
+});
+
+export type MarkOrderShippedInput = z.infer<typeof markOrderShippedSchema>;
+
+// PATCH /api/admin/orders/:id/notes — string vazia é válida (limpa a nota).
+// 5000 cobre bem qualquer observação interna razoável do Felipe.
+export const updateOrderNotesSchema = z.object({
+  internalNotes: z.string().max(5000, "Nota muito longa (máximo 5000 caracteres)"),
+});
+
+export type UpdateOrderNotesInput = z.infer<typeof updateOrderNotesSchema>;
