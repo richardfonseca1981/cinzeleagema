@@ -132,8 +132,35 @@ describe("POST /api/checkout", () => {
     expect(order).not.toBeNull();
     expect(order?.status).toBe("aguardando_pagamento");
     expect(order?.shippingService).toBe("PAC");
+    expect(order?.channel).toBe("pix");
     const reservation = await prisma.reservation.findFirst({ where: { productId: product.id, orderId: order!.id } });
     expect(reservation?.status).toBe("ACTIVE");
+  });
+
+  // fix/checkout-canal-pix: antes desta correção, createCheckout nunca
+  // definia `channel`, caindo no mesmo default "whatsapp" do pedido do
+  // WhatsApp (POST /api/orders) — o filtro de canal da lista de pedidos do
+  // admin (feat/admin-pedidos-lista) não conseguia distinguir as duas
+  // origens. Este teste prova a distinção nos dois fluxos ao mesmo tempo.
+  it("pedido do checkout (Pix) tem channel 'pix'; pedido do WhatsApp continua 'whatsapp' (regressão)", async () => {
+    const product = await makeProduct(500);
+
+    const checkoutRes = await request(app).post("/api/checkout").send(buildPayload(product.id));
+    expect(checkoutRes.status).toBe(200);
+    const pixOrder = await prisma.order.findUnique({ where: { publicToken: checkoutRes.body.orderId } });
+    expect(pixOrder?.channel).toBe("pix");
+
+    const whatsappRes = await request(app)
+      .post("/api/orders")
+      .send({
+        customerName: "Cliente WhatsApp",
+        customerPhone: "+55 14 90000-0000",
+        items: [{ productId: product.id, name: "Peça", quantity: 1, unitPrice: 500 }],
+        totalEstimate: 500,
+      });
+    expect(whatsappRes.status).toBe(200);
+    const whatsappOrder = await prisma.order.findUnique({ where: { id: whatsappRes.body.orderId } });
+    expect(whatsappOrder?.channel).toBe("whatsapp");
   });
 
   it("nunca confia em preço/frete/total mandados pelo cliente", async () => {

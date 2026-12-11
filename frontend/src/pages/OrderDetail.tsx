@@ -210,7 +210,9 @@ export function OrderDetail() {
             </div>
             <div>
               <dt className="text-[#64748B]">Canal</dt>
-              <dd className="text-[#1A1A1A]">{order.channel === "whatsapp" ? "WhatsApp" : order.channel}</dd>
+              <dd className="text-[#1A1A1A]">
+                {order.channel === "whatsapp" ? "WhatsApp" : order.channel === "pix" ? "Pix (checkout)" : order.channel}
+              </dd>
             </div>
           </dl>
         </section>

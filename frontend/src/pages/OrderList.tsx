@@ -22,7 +22,9 @@ function formatCurrency(value: number): string {
 }
 
 function channelLabel(channel: string): string {
-  return channel === "whatsapp" ? "WhatsApp" : channel;
+  if (channel === "whatsapp") return "WhatsApp";
+  if (channel === "pix") return "Pix (checkout)";
+  return channel;
 }
 
 // "Mostrando 1–20 de 45 pedidos" — mesma lógica de lib/pagination.ts
@@ -134,6 +136,8 @@ export function OrderList() {
         >
           <option value="">Todos os canais</option>
           <option value="whatsapp">WhatsApp</option>
+          {/* fix/checkout-canal-pix: POST /api/checkout agora grava channel="pix" */}
+          <option value="pix">Pix (checkout)</option>
         </select>
       </div>
 
