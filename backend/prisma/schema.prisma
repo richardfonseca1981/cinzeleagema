@@ -387,6 +387,23 @@ model Order {
   requiresManualReview Boolean? @default(false)
   manualReviewReason   String?
 
+  // Pós-venda (feat/admin-pedidos-detalhe, PR 2) — ação "marcar como
+  // enviado" do admin grava trackingCode+shippedAt juntos (transição
+  // pago -> enviado, ver orderStatus.ts). deliveredAt fica pronto para uma
+  // ação futura "marcar como entregue" (enviado -> entregue já existe na
+  // máquina de estados, mas nenhuma rota grava isso ainda). internalNotes é
+  // texto livre do Felipe, nunca exposto fora do admin autenticado.
+  trackingCode  String?
+  shippedAt     DateTime?
+  deliveredAt   DateTime?
+  internalNotes String?
+
+  // Tabela já tinha linhas (pedidos do WhatsApp) quando este campo foi
+  // adicionado — DEFAULT CURRENT_TIMESTAMP (via @default(now())) evita que a
+  // migration falhe numa coluna NOT NULL sem valor para as linhas
+  // existentes; @updatedAt mantém o Prisma atualizando sozinho a partir daqui.
+  updatedAt DateTime @default(now()) @updatedAt
+
   payments     Payment[]
   reservations Reservation[]
 

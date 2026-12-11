@@ -1,24 +1,14 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { Pagination } from "../components/Pagination";
 import { clampPage, totalPages } from "../lib/pagination";
+import { ManualReviewBadge, ORDER_STATUS_LABELS, OrderStatusBadge } from "../components/OrderStatusBadge";
 import type { AdminOrderListItem, OrderStatus } from "../types";
 
 const DEFAULT_PAGE_SIZE = 20;
 
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  criado: "Criado (WhatsApp)",
-  aguardando_pagamento: "Aguardando pagamento",
-  pago: "Pago",
-  enviado: "Enviado",
-  entregue: "Entregue",
-  expirado: "Expirado",
-  cancelado: "Cancelado",
-  reembolsado: "Reembolsado",
-};
-
-const STATUS_OPTIONS = Object.keys(STATUS_LABELS) as OrderStatus[];
+const STATUS_OPTIONS = Object.keys(ORDER_STATUS_LABELS) as OrderStatus[];
 
 const fieldClass =
   "rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm outline-none focus:border-[#C78F50] focus:ring-2 focus:ring-[#C78F50]/20";
@@ -43,28 +33,6 @@ function orderRangeText(page: number, pageSize: number, total: number): string {
   const start = (current - 1) * pageSize + 1;
   const end = Math.min(current * pageSize, total);
   return `Mostrando ${start}–${end} de ${total} pedido${total === 1 ? "" : "s"}`;
-}
-
-function StatusBadge({ status }: { status: OrderStatus }) {
-  const isPago = status === "pago";
-  const isTerminalNegativo = status === "expirado" || status === "cancelado";
-  const className = isPago
-    ? "border-[#22C55E] bg-[#F0FDF4] text-[#15803D]"
-    : isTerminalNegativo
-      ? "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
-      : "border-[#5F84BA] bg-[#EFF4FB] text-[#2C5282]";
-  return <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${className}`}>{STATUS_LABELS[status]}</span>;
-}
-
-function ManualReviewBadge({ reason }: { reason: string | null }) {
-  return (
-    <span
-      title={reason ?? undefined}
-      className="rounded-full border border-[#EF4444] bg-[#FEF2F2] px-2 py-0.5 text-xs font-medium text-[#B91C1C]"
-    >
-      Revisão manual
-    </span>
-  );
 }
 
 interface PageData {
@@ -154,7 +122,7 @@ export function OrderList() {
           <option value="">Todos os status</option>
           {STATUS_OPTIONS.map((value) => (
             <option key={value} value={value}>
-              {STATUS_LABELS[value]}
+              {ORDER_STATUS_LABELS[value]}
             </option>
           ))}
         </select>
@@ -231,11 +199,15 @@ export function OrderList() {
                 <td className="px-4 py-2 text-[#1A1A1A]">{formatCurrency(order.total)}</td>
                 <td className="px-4 py-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusBadge status={order.status} />
+                    <OrderStatusBadge status={order.status} />
                     {order.requiresManualReview && <ManualReviewBadge reason={order.manualReviewReason} />}
                   </div>
                 </td>
-                <td className="px-4 py-2"></td>
+                <td className="px-4 py-2 text-right">
+                  <Link to={`/admin/pedidos/${order.id}`} state={{ from: `?${searchParams.toString()}` }} className="text-[#5F84BA] hover:underline">
+                    Ver detalhe
+                  </Link>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -261,7 +233,7 @@ export function OrderList() {
             <div className="mb-2 flex items-start justify-between gap-2">
               <p className="font-medium text-[#1A1A1A]">{order.customerName}</p>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <StatusBadge status={order.status} />
+                <OrderStatusBadge status={order.status} />
                 {order.requiresManualReview && <ManualReviewBadge reason={order.manualReviewReason} />}
               </div>
             </div>
@@ -287,6 +259,11 @@ export function OrderList() {
                 <dd className="text-[#1A1A1A]">{formatCurrency(order.total)}</dd>
               </div>
             </dl>
+            <div className="mt-3 border-t border-[#E2E8F0] pt-3 text-sm">
+              <Link to={`/admin/pedidos/${order.id}`} state={{ from: `?${searchParams.toString()}` }} className="text-[#5F84BA] hover:underline">
+                Ver detalhe
+              </Link>
+            </div>
           </div>
         ))}
       </div>

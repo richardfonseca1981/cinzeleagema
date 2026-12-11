@@ -8,6 +8,7 @@ import { ProductForm } from "./pages/ProductForm";
 import { CatalogGenerator } from "./pages/CatalogGenerator";
 import { MercadoLivreExport } from "./pages/MercadoLivreExport";
 import { OrderList } from "./pages/OrderList";
+import { OrderDetail } from "./pages/OrderDetail";
 import { AdminUsers } from "./pages/AdminUsers";
 import { Shipping } from "./pages/Shipping";
 import { Catalog } from "./pages/Catalog";
@@ -77,6 +78,7 @@ export default function App() {
                     <Route path="/admin/catalogo" element={<CatalogGenerator />} />
                     <Route path="/admin/mercado-livre" element={<MercadoLivreExport />} />
                     <Route path="/admin/pedidos" element={<OrderList />} />
+                    <Route path="/admin/pedidos/:id" element={<OrderDetail />} />
                     <Route path="/admin/frete" element={<Shipping />} />
                     <Route path="/admin/usuarios" element={<AdminUsers />} />
                   </Route>

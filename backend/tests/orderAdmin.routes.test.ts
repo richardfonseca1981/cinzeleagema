@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
+import { Prisma } from "@prisma/client";
 import "./setup";
 
 import { createApp } from "../src/app";
@@ -17,6 +18,19 @@ async function makeOrder(overrides: Partial<Parameters<typeof prisma.order.creat
       customerPhone: "+55 14 99999-0000",
       items: [{ productId: "prod-1", name: "Ametista", quantity: 1, unitPrice: 300 }],
       totalEstimate: 300,
+      ...overrides,
+    },
+  });
+}
+
+async function makePayment(orderId: string, overrides: Partial<Parameters<typeof prisma.payment.create>[0]["data"]> = {}) {
+  return prisma.payment.create({
+    data: {
+      orderId,
+      provider: "fake",
+      amount: 300,
+      pixCopyPaste: "00020126pixcopiaecola",
+      pixQrCode: "base64-qr-code-data",
       ...overrides,
     },
   });
@@ -153,5 +167,317 @@ describe("GET /api/admin/orders/pending-shipment-count", () => {
     await makeOrder({ status: "criado" });
     const res = await request(app).get("/api/admin/orders/pending-shipment-count").set(authHeader);
     expect(res.body).toEqual({ count: 0 });
+  });
+});
+
+describe("GET /api/admin/orders/:id", () => {
+  it("exige admin autenticado", async () => {
+    const order = await makeOrder();
+    const res = await request(app).get(`/api/admin/orders/${order.id}`);
+    expect(res.status).toBe(401);
+  });
+
+  it("token inválido: 401", async () => {
+    const order = await makeOrder();
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set({ Authorization: "Bearer token-invalido" });
+    expect(res.status).toBe(401);
+  });
+
+  it("pedido inexistente: 404 claro", async () => {
+    const res = await request(app).get("/api/admin/orders/nao-existe").set(authHeader);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "pedido_nao_encontrado" });
+  });
+
+  it("id malformado (string qualquer, não é um cuid): 404, nunca 500", async () => {
+    const res = await request(app).get(`/api/admin/orders/${encodeURIComponent("<script>alert(1)</script>")}`).set(authHeader);
+    expect(res.status).toBe(404);
+  });
+
+  it("devolve dados completos (e-mail, documento sem máscara, endereço, frete/seguro, pagamentos, revisão manual)", async () => {
+    const order = await makeOrder({
+      email: "maria@example.com",
+      document: "12345678901",
+      postalCode: "17500-000",
+      street: "Rua das Pedras",
+      addressNumber: "123",
+      neighborhood: "Centro",
+      city: "Marília",
+      state: "SP",
+      shippingCost: 25.5,
+      insuranceCost: 10,
+      shippingService: "PAC",
+      shippingDeadlineDays: 7,
+      itemsTotal: 300,
+      totalAmount: 335.5,
+      status: "pago",
+      requiresManualReview: true,
+      manualReviewReason: "Motivo X",
+    });
+    await makePayment(order.id, { status: "approved", amount: 335.5 });
+
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+
+    expect(res.status).toBe(200);
+    expect(res.body.email).toBe("maria@example.com");
+    expect(res.body.document).toBe("12345678901");
+    expect(res.body.street).toBe("Rua das Pedras");
+    expect(res.body.city).toBe("Marília");
+    expect(res.body.shippingCost).toBe(25.5);
+    expect(res.body.insuranceCost).toBe(10);
+    expect(res.body.totalAmount).toBe(335.5);
+    expect(res.body.requiresManualReview).toBe(true);
+    expect(res.body.manualReviewReason).toBe("Motivo X");
+    expect(res.body.items).toEqual([{ productId: "prod-1", name: "Ametista", quantity: 1, unitPrice: 300 }]);
+    expect(res.body.payments).toHaveLength(1);
+    expect(res.body.payments[0].status).toBe("approved");
+    expect(res.body.payments[0].amount).toBe(335.5);
+  });
+
+  it("nunca inclui pixCopyPaste/pixQrCode do pagamento (irrelevante para o admin, reduz superfície exposta)", async () => {
+    const order = await makeOrder();
+    await makePayment(order.id);
+
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+    const body = JSON.stringify(res.body);
+
+    expect(body).not.toContain("pixcopiaecola");
+    expect(body).not.toContain("base64-qr-code-data");
+    expect(res.body.payments[0]).not.toHaveProperty("pixCopyPaste");
+    expect(res.body.payments[0]).not.toHaveProperty("pixQrCode");
+  });
+
+  it("pedido antigo do WhatsApp (sem e-mail/documento/endereço/frete/pagamento): todos os campos ausentes vêm null, nunca erro", async () => {
+    const order = await makeOrder();
+
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+
+    expect(res.status).toBe(200);
+    expect(res.body.email).toBeNull();
+    expect(res.body.document).toBeNull();
+    expect(res.body.street).toBeNull();
+    expect(res.body.shippingCost).toBeNull();
+    expect(res.body.totalAmount).toBeNull();
+    expect(res.body.trackingCode).toBeNull();
+    expect(res.body.shippedAt).toBeNull();
+    expect(res.body.internalNotes).toBeNull();
+    expect(res.body.payments).toEqual([]);
+  });
+
+  it("items em formato antigo/inesperado (campo faltando, item nulo, items não-array): nunca lança, cada campo ausente vira null", async () => {
+    const order = await makeOrder({
+      items: [{ productId: "prod-1" }, null, "lixo", { name: "Sem productId nem preço" }],
+    });
+
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([
+      { productId: "prod-1", name: null, quantity: null, unitPrice: null },
+      { productId: null, name: "Sem productId nem preço", quantity: null, unitPrice: null },
+    ]);
+  });
+
+  it("items: Json null (não é array): vira lista vazia, nunca lança", async () => {
+    const order = await makeOrder({ items: Prisma.JsonNull });
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([]);
+  });
+
+  it("nome/observação com tentativa de HTML/script: devolve a string tal como está, sem alterar nem quebrar (escapar é responsabilidade do frontend ao exibir)", async () => {
+    const payload = '<script>alert("xss")</script>';
+    const order = await makeOrder({ customerName: payload, internalNotes: payload });
+
+    const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
+
+    expect(res.status).toBe(200);
+    expect(res.body.customerName).toBe(payload);
+    expect(res.body.internalNotes).toBe(payload);
+  });
+});
+
+describe("PATCH /api/admin/orders/:id/ship", () => {
+  it("exige admin autenticado", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).send({ trackingCode: "BR123456789" });
+    expect(res.status).toBe(401);
+  });
+
+  it("pedido inexistente: 404 claro", async () => {
+    const res = await request(app)
+      .patch("/api/admin/orders/nao-existe/ship")
+      .set(authHeader)
+      .send({ trackingCode: "BR123456789" });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "pedido_nao_encontrado" });
+  });
+
+  it("transição válida: pago -> enviado, grava trackingCode e shippedAt", async () => {
+    const order = await makeOrder({ status: "pago" });
+
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR123456789" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("enviado");
+    expect(res.body.trackingCode).toBe("BR123456789");
+    expect(res.body.shippedAt).not.toBeNull();
+
+    const saved = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(saved.status).toBe("enviado");
+    expect(saved.trackingCode).toBe("BR123456789");
+    expect(saved.shippedAt).not.toBeNull();
+  });
+
+  it.each(["criado", "aguardando_pagamento", "enviado", "entregue", "expirado", "cancelado", "reembolsado"] as const)(
+    "transição inválida a partir de '%s': 409 claro, nada é alterado",
+    async (status) => {
+      const order = await makeOrder({ status });
+
+      const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR123456789" });
+
+      expect(res.status).toBe(409);
+      const saved = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(saved.status).toBe(status);
+      expect(saved.trackingCode).toBeNull();
+    }
+  );
+
+  it("enviar duas vezes em sequência: a segunda recebe 409, sem duplicar/corromper o pedido", async () => {
+    const order = await makeOrder({ status: "pago" });
+
+    const first = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR111" });
+    expect(first.status).toBe(200);
+
+    const second = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR222" });
+    expect(second.status).toBe(409);
+
+    const saved = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    // O segundo trackingCode NUNCA sobrescreve o primeiro.
+    expect(saved.trackingCode).toBe("BR111");
+  });
+
+  it("duas requisições simultâneas no mesmo pedido: só uma aplica o efeito (sem duplicar nem corromper)", async () => {
+    const order = await makeOrder({ status: "pago" });
+
+    const [a, b] = await Promise.all([
+      request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR-A" }),
+      request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "BR-B" }),
+    ]);
+
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+
+    const saved = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(saved.status).toBe("enviado");
+    expect(["BR-A", "BR-B"]).toContain(saved.trackingCode);
+  });
+
+  it("rastreio vazio: 400", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "" });
+    expect(res.status).toBe(400);
+  });
+
+  it("rastreio só com espaços: 400 (trim + min(1))", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: "   " });
+    expect(res.status).toBe(400);
+  });
+
+  it("rastreio muito longo (101 caracteres): 400", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app)
+      .patch(`/api/admin/orders/${order.id}/ship`)
+      .set(authHeader)
+      .send({ trackingCode: "A".repeat(101) });
+    expect(res.status).toBe(400);
+  });
+
+  it("rastreio no limite (100 caracteres): aceito", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app)
+      .patch(`/api/admin/orders/${order.id}/ship`)
+      .set(authHeader)
+      .send({ trackingCode: "A".repeat(100) });
+    expect(res.status).toBe(200);
+  });
+
+  it("rastreio com espaços nas pontas: grava já sem eles (trim)", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app)
+      .patch(`/api/admin/orders/${order.id}/ship`)
+      .set(authHeader)
+      .send({ trackingCode: "  BR123  " });
+    expect(res.status).toBe(200);
+    expect(res.body.trackingCode).toBe("BR123");
+  });
+
+  it("rastreio com tentativa de script: grava tal como está (sem executar/alterar), string trim() aplicado normalmente", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const payload = '<script>alert(1)</script>';
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({ trackingCode: payload });
+    expect(res.status).toBe(200);
+    expect(res.body.trackingCode).toBe(payload);
+  });
+
+  it("sem trackingCode no corpo: 400", async () => {
+    const order = await makeOrder({ status: "pago" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/ship`).set(authHeader).send({});
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("PATCH /api/admin/orders/:id/notes", () => {
+  it("exige admin autenticado", async () => {
+    const order = await makeOrder();
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/notes`).send({ internalNotes: "nota" });
+    expect(res.status).toBe(401);
+  });
+
+  it("pedido inexistente: 404 claro", async () => {
+    const res = await request(app).patch("/api/admin/orders/nao-existe/notes").set(authHeader).send({ internalNotes: "nota" });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "pedido_nao_encontrado" });
+  });
+
+  it("grava a nota independente do status do pedido", async () => {
+    const order = await makeOrder({ status: "entregue" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/notes`).set(authHeader).send({ internalNotes: "Cliente pediu nota fiscal" });
+    expect(res.status).toBe(200);
+    expect(res.body.internalNotes).toBe("Cliente pediu nota fiscal");
+
+    const saved = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(saved.internalNotes).toBe("Cliente pediu nota fiscal");
+  });
+
+  it("string vazia é válida (limpa a nota existente)", async () => {
+    const order = await makeOrder({ internalNotes: "nota antiga" });
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/notes`).set(authHeader).send({ internalNotes: "" });
+    expect(res.status).toBe(200);
+    expect(res.body.internalNotes).toBe("");
+  });
+
+  it("nota muito longa (5001 caracteres): 400", async () => {
+    const order = await makeOrder();
+    const res = await request(app)
+      .patch(`/api/admin/orders/${order.id}/notes`)
+      .set(authHeader)
+      .send({ internalNotes: "A".repeat(5001) });
+    expect(res.status).toBe(400);
+  });
+
+  it("nota com tentativa de HTML/script: grava tal como está, sem alterar", async () => {
+    const order = await makeOrder();
+    const payload = '<img src=x onerror="alert(1)">';
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/notes`).set(authHeader).send({ internalNotes: payload });
+    expect(res.status).toBe(200);
+    expect(res.body.internalNotes).toBe(payload);
+  });
+
+  it("sem internalNotes no corpo: 400", async () => {
+    const order = await makeOrder();
+    const res = await request(app).patch(`/api/admin/orders/${order.id}/notes`).set(authHeader).send({});
+    expect(res.status).toBe(400);
   });
 });
