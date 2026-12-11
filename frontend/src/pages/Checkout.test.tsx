@@ -131,14 +131,68 @@ describe("Checkout — eventos (GA4)", () => {
     expect(trackEvent).not.toHaveBeenCalledWith("whatsapp_click", expect.anything());
   });
 
-  it("Fluxiodesk indisponível: cai no fallback do WhatsApp — generate_lead com method 'whatsapp', SEM whatsapp_click (evita duplicar)", async () => {
-    vi.mocked(api.createOrder).mockRejectedValue(new Error("fluxiodesk fora do ar"));
+  // feat/ga4-generate-lead: pedido pelo WhatsApp REGISTRADO com sucesso
+  // (POST /api/orders respondeu OK, delivered=false — o caso real hoje,
+  // FluxioDesk removido) dispara generate_lead com os parâmetros definidos
+  // nesta feature: value/currency/origin, SEM dado pessoal (nome/telefone/
+  // e-mail/CPF/endereço nunca entram nos params do evento) e SEM
+  // whatsapp_click (evita duplicar a mesma conversão).
+  it("pedido via WhatsApp registrado com sucesso: generate_lead (origin: carrinho_whatsapp), sem dado pessoal, sem whatsapp_click", async () => {
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: false, orderId: "order-1" });
     renderCheckout();
 
     await fillAndSubmit();
 
-    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { method: "whatsapp", value: 100, currency: "BRL", shipping_insurance: "not_applicable" });
+    expect(trackEvent).toHaveBeenCalledWith("generate_lead", { value: 100, currency: "BRL", origin: "carrinho_whatsapp" });
+    const call = vi.mocked(trackEvent).mock.calls.find(([name]) => name === "generate_lead");
+    expect(JSON.stringify(call)).not.toContain("Maria");
+    expect(JSON.stringify(call)).not.toContain("11999990000");
     expect(trackEvent).not.toHaveBeenCalledWith("whatsapp_click", expect.anything());
+  });
+
+  // Mesmo helper (trackEvent -> gtag) que whatsapp_click usa em todos os
+  // outros pontos do site (WhatsAppFloatingButton.tsx, Footer.tsx,
+  // ContactModal.tsx, ProductCard.tsx) — nenhuma checagem de consentimento
+  // própria aqui; "sem consentimento, não envia" é o Consent Mode v2 do
+  // Google (gtag("consent", ...), ver lib/analytics.ts), nunca um `if` no
+  // nosso código. Este teste só documenta/confirma que não existe um
+  // mecanismo PARALELO — a chamada é a mesma trackEvent importada de
+  // lib/analytics, já teste de regressão se alguém criar um gate próprio.
+  it("usa o mesmo trackEvent de lib/analytics que whatsapp_click — nenhum gate de consentimento próprio", async () => {
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: false, orderId: "order-1" });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(trackEvent).toHaveBeenCalledWith("generate_lead", expect.not.objectContaining({ consent: expect.anything() }));
+  });
+
+  it("pedido recusado (409 peca_vendida): NÃO dispara generate_lead", async () => {
+    vi.mocked(api.createOrder).mockRejectedValue(new ApiError(409, "peca_vendida"));
+    renderCheckout();
+
+    const [nameInput, phoneInput] = screen.getAllByRole("textbox");
+    fireEvent.change(nameInput, { target: { value: "Maria" } });
+    fireEvent.change(phoneInput, { target: { value: "11999990000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    await screen.findByTestId("blocked-message");
+
+    expect(trackEvent).not.toHaveBeenCalledWith("generate_lead", expect.anything());
+  });
+
+  // Comportamento NOVO desta feature: antes, qualquer erro (inclusive uma
+  // falha de rede que nem chega a registrar o pedido) ainda disparava
+  // generate_lead só por cair no fallback do WhatsApp — o pedido explícito
+  // agora é "só quando o POST respondeu OK". O fallback do WhatsApp em si
+  // (abrir a conversa) continua idêntico, só o evento de analytics muda.
+  it("POST /api/orders falha por outro motivo (ex.: rede): ainda abre o fallback do WhatsApp, mas NÃO dispara generate_lead", async () => {
+    vi.mocked(api.createOrder).mockRejectedValue(new Error("rede fora do ar"));
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(window.open).toHaveBeenCalled();
+    expect(trackEvent).not.toHaveBeenCalledWith("generate_lead", expect.anything());
   });
 });
 
