@@ -3,6 +3,7 @@ import type {
   AdminSession,
   AdminShippingRate,
   AdminShippingSimulation,
+  AdminOrderListResponse,
   AdminShippingZone,
   AdminUserSummary,
   BulkCategoryItem,
@@ -24,6 +25,7 @@ import type {
   MlPauseAlertItem,
   MlPreviewItem,
   MlTemplateStatus,
+  OrderStatus,
   PhotoTreatmentPreviewResult,
   PhotoTreatmentRawPreviewResult,
   Product,
@@ -173,6 +175,21 @@ export const api = {
   // orderId aqui é o publicToken (nunca o id interno do Order) — ver
   // lib/payments/session.ts.
   getCheckoutStatus: (orderId: string) => request<CheckoutStatusResult>(`/api/checkout/${orderId}/status`),
+
+  // Admin: lista de pedidos (feat/admin-pedidos-lista, PR 1) — somente
+  // leitura, nunca endereço/e-mail/documento sem máscara (ver
+  // orderAdmin.routes.ts). O detalhe completo é um PR futuro.
+  listOrders: (params: { status?: OrderStatus; channel?: string; page?: number; pageSize?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.channel) query.set("channel", params.channel);
+    if (params.page !== undefined) query.set("page", String(params.page));
+    if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
+    return request<AdminOrderListResponse>(`/api/admin/orders?${query.toString()}`);
+  },
+  // Contador do menu: pedidos pagos que ainda não foram marcados como
+  // enviados (ver GET /api/admin/orders/pending-shipment-count).
+  getPendingShipmentCount: () => request<{ count: number }>("/api/admin/orders/pending-shipment-count"),
 
   createProduct: (data: Record<string, unknown>) =>
     request<Product>("/api/products", { method: "POST", body: JSON.stringify(data) }),

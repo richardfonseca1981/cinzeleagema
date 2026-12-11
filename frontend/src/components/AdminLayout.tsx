@@ -10,6 +10,7 @@ export function AdminLayout() {
   const location = useLocation();
   const session = getSession();
   const [pauseAlertCount, setPauseAlertCount] = useState(0);
+  const [pendingShipmentCount, setPendingShipmentCount] = useState(0);
 
   useEffect(() => {
     document.title = "Cinzel e a Gema Admin";
@@ -25,6 +26,15 @@ export function AdminLayout() {
       .catch(() => setPauseAlertCount(0));
   }, [location.pathname]);
 
+  // Contagem de pedidos pagos sem envio (feat/admin-pedidos-lista) — mesmo
+  // padrão acima (sem polling, só ao trocar de página).
+  useEffect(() => {
+    api
+      .getPendingShipmentCount()
+      .then((res) => setPendingShipmentCount(res.count))
+      .catch(() => setPendingShipmentCount(0));
+  }, [location.pathname]);
+
   function handleLogout() {
     clearSession();
     navigate("/admin");
@@ -33,6 +43,7 @@ export function AdminLayout() {
   const isProductsSection = location.pathname.startsWith("/admin/produtos");
   const isCatalogSection = location.pathname.startsWith("/admin/catalogo");
   const isMercadoLivreSection = location.pathname.startsWith("/admin/mercado-livre");
+  const isOrdersSection = location.pathname.startsWith("/admin/pedidos");
   const isShippingSection = location.pathname.startsWith("/admin/frete");
   const isUsersSection = location.pathname.startsWith("/admin/usuarios");
 
@@ -69,6 +80,17 @@ export function AdminLayout() {
             Mercado Livre
             {pauseAlertCount > 0 && (
               <span className="rounded-full bg-[#F59E0B] px-2 py-0.5 text-xs font-semibold text-[#010B1A]">{pauseAlertCount}</span>
+            )}
+          </Link>
+          <Link
+            to="/admin/pedidos"
+            className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+              isOrdersSection ? "bg-white/15 text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            Pedidos
+            {pendingShipmentCount > 0 && (
+              <span className="rounded-full bg-[#F59E0B] px-2 py-0.5 text-xs font-semibold text-[#010B1A]">{pendingShipmentCount}</span>
             )}
           </Link>
           <Link
