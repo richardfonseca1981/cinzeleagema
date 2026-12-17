@@ -114,6 +114,8 @@
     "exchangePolicy": "Política de Troca e Devolução",
     "saleTerms": "Termos de Venda",
     "cookiePreferences": "Preferências de cookies",
+    "facebookAriaLabel": "Facebook da Cinzel e a Gema (abre em nova aba)",
+    "instagramAriaLabel": "Instagram da Cinzel e a Gema (abre em nova aba)",
     "companyInfo": "{{legalName}} · CNPJ {{cnpj}} · {{address}}",
     "copyright": "© {{year}} Cinzel e a Gema. Todos os direitos reservados."
   },

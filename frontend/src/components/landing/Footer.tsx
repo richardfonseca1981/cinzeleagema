@@ -10,11 +10,15 @@ export function Footer({
   whatsappHref,
   whatsappNumber,
   contactEmail,
+  facebookUrl,
+  instagramUrl,
   onOpenQualityPolicy,
 }: {
   whatsappHref: string | null;
   whatsappNumber: string | undefined;
   contactEmail: string | undefined;
+  facebookUrl: string | undefined;
+  instagramUrl: string | undefined;
   onOpenQualityPolicy: () => void;
 }) {
   const { t } = useTranslation();
@@ -30,13 +34,29 @@ export function Footer({
             <span className="text-lg font-bold text-white">Cinzel e a Gema</span>
             <p className="mt-3 text-sm leading-relaxed text-[#5F84BA]">{t("footer.tagline")}</p>
             <div className="mt-4 flex gap-3">
-              {/* Redes sociais placeholder — sem links reais ainda */}
-              <span className="rounded-full border border-[#5F84BA]/40 p-2 text-[#5F84BA]">
-                <InstagramIcon className="h-4 w-4" />
-              </span>
-              <span className="rounded-full border border-[#5F84BA]/40 p-2 text-[#5F84BA]">
-                <FacebookIcon className="h-4 w-4" />
-              </span>
+              {instagramUrl && (
+                <a
+                  href={instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={t("footer.instagramAriaLabel")}
+                  className="rounded-full border border-[#5F84BA]/40 p-2 text-[#5F84BA] hover:border-white/60 hover:text-white"
+                >
+                  <InstagramIcon className="h-4 w-4" />
+                </a>
+              )}
+              {facebookUrl && (
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={t("footer.facebookAriaLabel")}
+                  className="rounded-full border border-[#5F84BA]/40 p-2 text-[#5F84BA] hover:border-white/60 hover:text-white"
+                >
+                  <FacebookIcon className="h-4 w-4" />
+                </a>
+              )}
+              {/* LinkedIn: placeholder sem link real ainda, fora do escopo desta rodada (só Facebook/Instagram/WhatsApp) */}
               <span className="rounded-full border border-[#5F84BA]/40 p-2 text-[#5F84BA]">
                 <LinkedinIcon className="h-4 w-4" />
               </span>

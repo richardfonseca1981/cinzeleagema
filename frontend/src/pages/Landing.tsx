@@ -17,6 +17,8 @@ import { buildOrganizationJsonLd, buildWebsiteJsonLd } from "../lib/jsonLd";
 
 const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER;
 const CONTACT_EMAIL = import.meta.env.VITE_CONTACT_EMAIL;
+const FACEBOOK_URL = import.meta.env.VITE_FACEBOOK_URL;
+const INSTAGRAM_URL = import.meta.env.VITE_INSTAGRAM_URL;
 
 export function Landing() {
   const { t } = useTranslation();
@@ -53,6 +55,8 @@ export function Landing() {
         whatsappHref={WHATSAPP_HREF}
         whatsappNumber={WHATSAPP_NUMBER}
         contactEmail={CONTACT_EMAIL}
+        facebookUrl={FACEBOOK_URL}
+        instagramUrl={INSTAGRAM_URL}
         onOpenQualityPolicy={() => setQualityOpen(true)}
       />
 

@@ -114,6 +114,8 @@
     "exchangePolicy": "Return and Exchange Policy",
     "saleTerms": "Terms of Sale",
     "cookiePreferences": "Cookie preferences",
+    "facebookAriaLabel": "Cinzel e a Gema on Facebook (opens in a new tab)",
+    "instagramAriaLabel": "Cinzel e a Gema on Instagram (opens in a new tab)",
     "companyInfo": "{{legalName}} · CNPJ {{cnpj}} · {{address}}",
     "copyright": "© {{year}} Cinzel e a Gema. All rights reserved."
   },
