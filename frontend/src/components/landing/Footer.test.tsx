@@ -29,6 +29,8 @@ function renderFooter(props: Partial<Parameters<typeof Footer>[0]> = {}, initial
           whatsappHref="https://wa.me/5500000000000"
           whatsappNumber="(00) 00000-0000"
           contactEmail="cinzeleagema@gmail.com"
+          facebookUrl="https://facebook.com/exemplo"
+          instagramUrl="https://instagram.com/exemplo"
           onOpenQualityPolicy={() => {}}
           {...props}
         />
@@ -92,5 +94,42 @@ describe("Footer", () => {
     );
     expect(screen.getByRole("link", { name: "Termos de Venda" })).toHaveAttribute("href", "/termos-de-venda");
     expect(screen.getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute("href", "/privacidade");
+  });
+
+  it("mostra os links de Facebook e Instagram quando as variáveis existem, com target/rel de link externo", () => {
+    renderFooter();
+
+    const facebookLink = screen.getByRole("link", { name: "Facebook da Cinzel e a Gema (abre em nova aba)" });
+    expect(facebookLink).toHaveAttribute("href", "https://facebook.com/exemplo");
+    expect(facebookLink).toHaveAttribute("target", "_blank");
+    expect(facebookLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    const instagramLink = screen.getByRole("link", { name: "Instagram da Cinzel e a Gema (abre em nova aba)" });
+    expect(instagramLink).toHaveAttribute("href", "https://instagram.com/exemplo");
+    expect(instagramLink).toHaveAttribute("target", "_blank");
+    expect(instagramLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("sem facebookUrl, o link de Facebook não aparece (mas o de Instagram continua)", () => {
+    renderFooter({ facebookUrl: undefined });
+    expect(screen.queryByRole("link", { name: /Facebook/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Instagram/ })).toBeInTheDocument();
+  });
+
+  it("sem instagramUrl, o link de Instagram não aparece (mas o de Facebook continua)", () => {
+    renderFooter({ instagramUrl: undefined });
+    expect(screen.queryByRole("link", { name: /Instagram/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Facebook/ })).toBeInTheDocument();
+  });
+
+  it("sem facebookUrl nem instagramUrl, nenhum dos dois links aparece e nada quebra", () => {
+    renderFooter({ facebookUrl: undefined, instagramUrl: undefined });
+    expect(screen.queryByRole("link", { name: /Facebook/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Instagram/ })).not.toBeInTheDocument();
+  });
+
+  it("não dispara nenhum evento de analytics ao ter os links de Facebook/Instagram renderizados", () => {
+    renderFooter();
+    expect(trackEvent).not.toHaveBeenCalled();
   });
 });

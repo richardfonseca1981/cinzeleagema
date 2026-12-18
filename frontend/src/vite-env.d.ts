@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_CONTACT_EMAIL?: string;
   readonly VITE_WHATSAPP_GROUP_URL?: string;
   readonly VITE_SITE_URL?: string;
+  readonly VITE_FACEBOOK_URL?: string;
+  readonly VITE_INSTAGRAM_URL?: string;
 }
 
 interface ImportMeta {
