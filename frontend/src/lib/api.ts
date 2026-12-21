@@ -37,6 +37,7 @@ import type {
   TreatmentPreviewRequest,
 } from "../types";
 import type { PostalCodeLookup, ShippingQuoteRequest, ShippingQuoteResult } from "./shipping/types";
+import type { ShippingQuoteSnapshot } from "./shipping/summary";
 import type { NewEntry } from "./imageStaging";
 import { rawFormFields } from "./treatmentRequest";
 import type { CheckoutRequest, CheckoutResult, CheckoutStatusResult } from "./payments/types";
@@ -167,6 +168,10 @@ export const api = {
     totalEstimate: number;
     // Seguro opcional (feat/seguro-opcional) — null quando não se aplica.
     shippingInsurance?: { included: boolean; valueBRL: number | null } | null;
+    // Snapshot do frete nacional visto no carrinho (fix/pedido-whatsapp-
+    // frete-snapshot) — null sem frete definitivo nacional (ver
+    // shippingQuoteSnapshot em lib/shipping/summary.ts).
+    shippingQuote?: ShippingQuoteSnapshot | null;
   }) => request<CreateOrderResult>("/api/orders", { method: "POST", body: JSON.stringify(data) }),
 
   // Checkout com pagamento (Pix, provedor fake) — feat/pagamento-checkout-api

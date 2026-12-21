@@ -20,8 +20,10 @@ import {
   destinationFor,
   resolveShippingSummary,
   shippingAmountBRL,
+  shippingQuoteSnapshot,
   type UsableShippingSummary,
 } from "../lib/shipping/summary";
+import { digitsOnly } from "../lib/shipping/postalCode";
 import type { ShippingQuoteRequest, TechnicalCause } from "../lib/shipping/types";
 import { buildWhatsAppMessage } from "../lib/shipping/whatsappMessage";
 import { trackEvent } from "../lib/analytics";
@@ -194,6 +196,11 @@ export function Checkout() {
         : null;
     const insuranceAnalyticsValue = shippingInsurance ? (shippingInsurance.included ? "included" : "declined") : "not_applicable";
 
+    // Snapshot do frete visto no carrinho (fix/pedido-whatsapp-frete-
+    // snapshot) — null quando não há frete nacional definitivo (carrinho
+    // "a combinar" ou internacional); ver shippingQuoteSnapshot.
+    const shippingQuote = shippingQuoteSnapshot(finalSummary, digitsOnly(finalStored.postalCode));
+
     let delivered = false;
     let orderId: string | null = null;
     // true só quando POST /api/orders de fato respondeu OK — nunca quando
@@ -210,6 +217,7 @@ export function Checkout() {
         items: orderItems,
         totalEstimate,
         shippingInsurance,
+        shippingQuote,
       });
       delivered = result.delivered;
       orderId = result.orderId ?? null;

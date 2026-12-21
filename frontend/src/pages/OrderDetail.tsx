@@ -36,6 +36,13 @@ function backToListPath(locationState: unknown): string {
   return "/admin/pedidos";
 }
 
+// Pedido do WhatsApp com snapshot de frete gravado (fix/pedido-whatsapp-
+// frete-snapshot) — só mostra o aviso de "não confirmado" quando há algo a
+// qualificar; pedido antigo (sem snapshot, tudo "—") não precisa do aviso.
+function isWhatsappSnapshot(order: AdminOrderDetail): boolean {
+  return order.channel === "whatsapp" && order.shippingCost !== null;
+}
+
 function addressLines(order: AdminOrderDetail): string[] {
   if (!order.postalCode && !order.street && !order.city) return [];
   const line1 = [order.street, order.addressNumber].filter(Boolean).join(", ");
@@ -260,6 +267,11 @@ export function OrderDetail() {
 
         <section className="rounded-lg border border-[#E2E8F0] bg-white p-4">
           <h2 className="mb-3 text-sm font-semibold text-[#1A1A1A]">Frete e seguro</h2>
+          {isWhatsappSnapshot(order) && (
+            <p className="mb-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+              Frete e seguro informados pelo cliente no carrinho (pedido pelo WhatsApp) — não confirmados pelo servidor.
+            </p>
+          )}
           <dl className="space-y-2 text-sm">
             <div>
               <dt className="text-[#64748B]">Itens</dt>
@@ -275,7 +287,7 @@ export function OrderDetail() {
                 {order.shippingInsurance === null
                   ? DASH
                   : order.shippingInsurance.included
-                    ? `Incluído${order.shippingInsurance.valueBRL !== null ? ` (${formatCurrency(order.shippingInsurance.valueBRL)})` : ""}`
+                    ? `Incluído${order.shippingInsurance.valueBRL !== null ? `, valor declarado ${formatCurrency(order.shippingInsurance.valueBRL)}` : ""}`
                     : "Recusado pelo cliente"}
               </dd>
             </div>
@@ -284,9 +296,18 @@ export function OrderDetail() {
               <dd className="text-[#1A1A1A]">{order.shippingDeadlineDays !== null ? `${order.shippingDeadlineDays} dias` : DASH}</dd>
             </div>
             <div>
-              <dt className="text-[#64748B]">Total estimado (WhatsApp)</dt>
+              <dt className="text-[#64748B]">Subtotal dos itens (WhatsApp)</dt>
               <dd className="text-[#1A1A1A]">{formatCurrency(order.totalEstimate)}</dd>
             </div>
+            {order.shippingCost !== null && (
+              <div>
+                <dt className="text-[#64748B]">Total estimado com frete e seguro</dt>
+                <dd className="text-[#1A1A1A]">
+                  {formatCurrency((order.itemsTotal ?? order.totalEstimate) + order.shippingCost + (order.insuranceCost ?? 0))}
+                  <span className="ml-1 text-xs text-[#94A3B8]">(estimativa, não confirmada)</span>
+                </dd>
+              </div>
+            )}
             <div className="border-t border-[#E2E8F0] pt-2">
               <dt className="font-medium text-[#64748B]">Total cobrado</dt>
               <dd className="text-base font-semibold text-[#1A1A1A]">{formatCurrency(order.totalAmount)}</dd>

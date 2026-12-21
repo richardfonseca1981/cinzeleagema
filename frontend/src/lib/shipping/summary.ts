@@ -94,6 +94,57 @@ export function insuranceDeltaBRL(option: ShippingOption): number | null {
   return Math.round((option.priceBRL - option.priceWithoutInsuranceBRL) * 100) / 100;
 }
 
+// Snapshot do frete definitivo visto no carrinho (fix/pedido-whatsapp-
+// frete-snapshot) — enviado em POST /api/orders para o admin não mostrar só
+// "—" em "Frete e seguro" num pedido do WhatsApp. NUNCA é recalculado/
+// confirmado pelo servidor (ver order.schema.ts/order.routes.ts); é só o que
+// o comprador viu na tela no momento de confirmar.
+export interface ShippingQuoteSnapshot {
+  postalCode: string;
+  service: string;
+  deliveryDays: number | null;
+  shippingCost: number; // frete puro, sem seguro
+  insuranceCost: number; // 0 quando recusado/não aplicável
+  declaredValueBRL: number | null;
+}
+
+// Só para frete NACIONAL cotado (`quoted`, `international: false`): "a
+// combinar" não tem custo definido, e frete internacional usa outro formato
+// de CEP (não é o CEP brasileiro de 8 dígitos que o backend exige aqui) —
+// nos dois casos, null (o pedido grava sem o snapshot, mesmo comportamento
+// de antes desta feature). `postalCode` já deve vir só com dígitos (ver
+// `digitsOnly` em `./postalCode`), mesma convenção do backend.
+//
+// Mesma fórmula de "frete puro + custo do seguro" de
+// backend/src/lib/payment/orderTotals.ts (`pickOfferedOption`) — duplicada
+// de propósito (frontend e backend não compartilham código nesta parte);
+// aqui o resultado nunca é a fonte da verdade, só o que o comprador viu.
+export function shippingQuoteSnapshot(summary: ShippingSummary, postalCode: string): ShippingQuoteSnapshot | null {
+  if (summary.kind !== "quoted" || summary.international) return null;
+
+  const priceBRL = summary.option.priceBRL;
+  const priceWithoutInsurance = summary.option.priceWithoutInsuranceBRL ?? null;
+
+  let shippingCost: number;
+  let insuranceCost: number;
+  if (summary.insuranceAvailable && summary.insuranceEnabled && priceWithoutInsurance !== null) {
+    shippingCost = priceWithoutInsurance;
+    insuranceCost = Math.round((priceBRL - priceWithoutInsurance) * 100) / 100;
+  } else {
+    shippingCost = priceWithoutInsurance ?? priceBRL;
+    insuranceCost = 0;
+  }
+
+  return {
+    postalCode,
+    service: summary.option.service,
+    deliveryDays: summary.option.deliveryDaysMax ?? summary.option.deliveryDaysMin ?? null,
+    shippingCost,
+    insuranceCost,
+    declaredValueBRL: summary.insuranceAvailable ? summary.insuranceValueBRL : null,
+  };
+}
+
 export interface MessageDestination {
   country: string;
   postalCode: string;
