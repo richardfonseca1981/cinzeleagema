@@ -183,6 +183,133 @@ describe("Order routes", () => {
     });
   });
 
+  describe("itemsTotal (sempre calculado no servidor, fix/pedido-whatsapp-frete-snapshot)", () => {
+    it("grava itemsTotal a partir de quantidade × unitPrice dos itens, mesmo sem shippingQuote", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({
+          ...validPayload,
+          items: [
+            { productId: "prod-1", name: "Ametista", quantity: 2, unitPrice: 100 },
+            { productId: "prod-2", name: "Citrino", quantity: 1, unitPrice: 50 },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(Number(saved?.itemsTotal)).toBe(250);
+    });
+  });
+
+  describe("shippingQuote — snapshot do frete do carrinho (fix/pedido-whatsapp-frete-snapshot)", () => {
+    const validQuote = {
+      postalCode: "17500000",
+      service: "PAC",
+      deliveryDays: 8,
+      shippingCost: 18,
+      insuranceCost: 7,
+      declaredValueBRL: 620,
+    };
+
+    it("aceita o payload sem shippingQuote (contrato antigo preservado): campos de frete continuam null", async () => {
+      const res = await request(app).post("/api/orders").send(validPayload);
+
+      expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(saved?.shippingCost).toBeNull();
+      expect(saved?.insuranceCost).toBeNull();
+      expect(saved?.shippingService).toBeNull();
+      expect(saved?.shippingDeadlineDays).toBeNull();
+      expect(saved?.shippingPostalCode).toBeNull();
+      expect(saved?.shippingQuotedAt).toBeNull();
+    });
+
+    it("aceita e grava shippingQuote null (carrinho sem frete definitivo nacional — a combinar/internacional)", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: null });
+
+      expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(saved?.shippingCost).toBeNull();
+    });
+
+    it("aceita e grava shippingQuote completo", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: validQuote });
+
+      expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(Number(saved?.shippingCost)).toBe(18);
+      expect(Number(saved?.insuranceCost)).toBe(7);
+      expect(saved?.shippingService).toBe("PAC");
+      expect(saved?.shippingDeadlineDays).toBe(8);
+      expect(saved?.shippingPostalCode).toBe("17500000");
+      expect(saved?.shippingQuotedAt).not.toBeNull();
+    });
+
+    it("NUNCA grava totalAmount a partir do shippingQuote — reservado ao fluxo Pix/computeOrderTotals", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: validQuote });
+
+      expect(res.status).toBe(200);
+      const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
+      expect(saved?.totalAmount).toBeNull();
+    });
+
+    it("rejeita CEP com máscara/menos de 8 dígitos", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, postalCode: "17500-000" } });
+      expect(res.status).toBe(400);
+    });
+
+    it.each(["shippingCost", "insuranceCost", "declaredValueBRL"] as const)(
+      "rejeita %s negativo",
+      async (field) => {
+        const res = await request(app)
+          .post("/api/orders")
+          .send({ ...validPayload, shippingQuote: { ...validQuote, [field]: -1 } });
+        expect(res.status).toBe(400);
+      }
+    );
+
+    it("rejeita serviço vazio", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, service: "" } });
+      expect(res.status).toBe(400);
+    });
+
+    it("rejeita deliveryDays negativo ou não-inteiro", async () => {
+      const res1 = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, deliveryDays: -1 } });
+      expect(res1.status).toBe(400);
+
+      const res2 = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, deliveryDays: 2.5 } });
+      expect(res2.status).toBe(400);
+    });
+
+    it("aceita declaredValueBRL/deliveryDays null (seguro não opcional nesta cotação)", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, declaredValueBRL: null, deliveryDays: null } });
+      expect(res.status).toBe(200);
+    });
+
+    it("rejeita valor absurdamente alto (limite de sanidade, não regra de negócio)", async () => {
+      const res = await request(app)
+        .post("/api/orders")
+        .send({ ...validPayload, shippingQuote: { ...validQuote, shippingCost: 999_999 } });
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe("aviso por e-mail ao lojista (ORDER_NOTIFY_EMAIL + SMTP)", () => {
     const original = {
       ORDER_NOTIFY_EMAIL: env.ORDER_NOTIFY_EMAIL,

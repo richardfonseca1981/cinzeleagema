@@ -295,3 +295,73 @@ describe("Checkout — seguro opcional (feat/seguro-opcional)", () => {
     expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ shippingInsurance: null }));
   });
 });
+
+describe("Checkout — shippingQuote (fix/pedido-whatsapp-frete-snapshot)", () => {
+  it("frete nacional cotado, sem seguro opcional: manda shippingQuote com CEP/serviço/prazo/frete puro, sem seguro", async () => {
+    seedCartAndFreshShipping(); // QUOTE_RESULT: PAC, priceBRL 25, deliveryDaysMax 8, CEP 01310100
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shippingQuote: { postalCode: "01310100", service: "PAC", deliveryDays: 8, shippingCost: 25, insuranceCost: 0, declaredValueBRL: null },
+      })
+    );
+  });
+
+  it("frete nacional cotado, seguro incluído: shippingCost é o frete SEM seguro, insuranceCost é só a diferença, declaredValueBRL vem da cotação", async () => {
+    seedCartAndShippingWithInsurance(true, false); // priceBRL 25, priceWithoutInsuranceBRL 18, insuranceValueBRL 100
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shippingQuote: { postalCode: "01310100", service: "PAC", deliveryDays: 8, shippingCost: 18, insuranceCost: 7, declaredValueBRL: 100 },
+      })
+    );
+  });
+
+  it("frete nacional cotado, seguro recusado com ciência: insuranceCost zera, mas declaredValueBRL continua informado", async () => {
+    seedCartAndShippingWithInsurance(false, true);
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shippingQuote: expect.objectContaining({ shippingCost: 18, insuranceCost: 0, declaredValueBRL: 100 }),
+      })
+    );
+  });
+
+  it("frete 'a combinar' (sem custo definido): NÃO manda shippingQuote (null)", async () => {
+    localStorage.setItem("cinzeleagema_cart", JSON.stringify([CART_ITEM]));
+    const signature = cartSignature([{ productId: CART_ITEM.productId, quantity: CART_ITEM.quantity }]);
+    localStorage.setItem(
+      "cinzeleagema_shipping",
+      JSON.stringify({
+        version: 2,
+        country: "BR",
+        postalCode: "01310100",
+        city: "São Paulo",
+        state: "SP",
+        quote: null,
+        selection: null,
+        arrangeChoice: { signature, cause: "timeout", chosenAt: Date.now() },
+        insuranceEnabled: true,
+        insuranceAcknowledged: false,
+      })
+    );
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: true });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ shippingQuote: null }));
+  });
+});

@@ -113,7 +113,11 @@ describe("OrderDetail", () => {
     expect(screen.getByText("12345678901")).toBeInTheDocument();
     expect(screen.getByText(/Rua das Pedras/)).toBeInTheDocument();
     expect(screen.getByText("Ametista")).toBeInTheDocument();
-    expect(screen.getByText("R$ 325,00")).toBeInTheDocument();
+    // "Total cobrado" e "Total estimado com frete e seguro" dão o mesmo
+    // valor neste fixture (300 itens + 25 frete + 0 seguro = 325) — duas
+    // linhas, não uma só (ver fix/pedido-whatsapp-frete-snapshot).
+    expect(screen.getAllByText("R$ 325,00")).toHaveLength(2);
+    expect(screen.getByText("Total cobrado").closest("div")).toHaveTextContent("R$ 325,00");
   });
 
   it("pedido inexistente (404): mensagem específica", async () => {
@@ -190,6 +194,59 @@ describe("OrderDetail", () => {
     // (OrderList.test.tsx já cobre o href montado na origem).
     const link = await screen.findByText("← Voltar para pedidos");
     expect(link.closest("a")).toHaveAttribute("href", "/admin/pedidos");
+  });
+
+  describe("Frete e seguro — snapshot do WhatsApp (fix/pedido-whatsapp-frete-snapshot)", () => {
+    it("pedido antigo do WhatsApp (sem snapshot, tudo null): sem aviso de snapshot, sem linha de total com frete", async () => {
+      mockedGetOrder.mockResolvedValue(makeOrder());
+      renderPage();
+
+      await screen.findByText("Maria Silva");
+      expect(screen.queryByText(/não confirmados pelo servidor/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Total estimado com frete e seguro")).not.toBeInTheDocument();
+      expect(screen.getByText("Subtotal dos itens (WhatsApp)")).toBeInTheDocument();
+    });
+
+    it("pedido novo do WhatsApp com snapshot de frete: mostra aviso, seguro com valor declarado, e total estimado com frete e seguro", async () => {
+      mockedGetOrder.mockResolvedValue(
+        makeOrder({
+          channel: "whatsapp",
+          totalEstimate: 300,
+          itemsTotal: 300,
+          shippingCost: 18,
+          insuranceCost: 7,
+          shippingService: "PAC",
+          shippingDeadlineDays: 8,
+          shippingInsurance: { included: true, valueBRL: 100 },
+        })
+      );
+      renderPage();
+
+      await screen.findByText("Maria Silva");
+      expect(screen.getByText(/não confirmados pelo servidor/)).toBeInTheDocument();
+      expect(screen.getByText("Incluído, valor declarado R$ 100,00")).toBeInTheDocument();
+      expect(screen.getByText("8 dias")).toBeInTheDocument();
+      // 300 (itens) + 18 (frete) + 7 (seguro) = 325
+      expect(screen.getByText("Total estimado com frete e seguro")).toBeInTheDocument();
+      expect(screen.getByText("R$ 325,00")).toBeInTheDocument();
+    });
+
+    it("pedido do checkout Pix (channel pix) com frete preenchido: NUNCA mostra o aviso de snapshot do WhatsApp", async () => {
+      mockedGetOrder.mockResolvedValue(
+        makeOrder({
+          channel: "pix",
+          itemsTotal: 300,
+          shippingCost: 25,
+          insuranceCost: 0,
+          shippingService: "PAC",
+          totalAmount: 325,
+        })
+      );
+      renderPage();
+
+      await screen.findByText("Maria Silva");
+      expect(screen.queryByText(/não confirmados pelo servidor/)).not.toBeInTheDocument();
+    });
   });
 
   describe("marcar como enviado", () => {

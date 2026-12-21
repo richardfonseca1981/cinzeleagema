@@ -21,6 +21,12 @@ orderRouter.post(
   asyncHandler(async (req, res) => {
     const data = createOrderSchema.parse(req.body);
     const shippingInsurance = data.shippingInsurance ?? null;
+    const shippingQuote = data.shippingQuote ?? null;
+    // Soma dos itens que o próprio cliente mandou (quantidade × unitPrice do
+    // snapshot) — mesmo nível de confiança que `totalEstimate` já tem hoje
+    // neste fluxo (nunca validado contra Product.price, diferente do
+    // checkout Pix). Só para a tela admin não mostrar "—" em "Itens".
+    const itemsTotal = data.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
 
     // Peça vendida (pelo Pix do site ou pelo próprio WhatsApp — admin
     // desativa manualmente) vira active:false (fix/peca-vendida-apos-
@@ -51,6 +57,22 @@ orderRouter.post(
           items: data.items,
           totalEstimate: data.totalEstimate,
           shippingInsurance: shippingInsurance ?? Prisma.DbNull,
+          itemsTotal,
+          // Snapshot do frete nacional visto no carrinho (fix/pedido-
+          // whatsapp-frete-snapshot) — nunca recalculado/confirmado pelo
+          // servidor (diferente de computeOrderTotals, só do checkout Pix).
+          // Ausente quando o carrinho não tinha frete definitivo nacional;
+          // os campos ficam null, igual ao comportamento de antes.
+          ...(shippingQuote
+            ? {
+                shippingCost: shippingQuote.shippingCost,
+                insuranceCost: shippingQuote.insuranceCost,
+                shippingService: shippingQuote.service,
+                shippingDeadlineDays: shippingQuote.deliveryDays,
+                shippingPostalCode: shippingQuote.postalCode,
+                shippingQuotedAt: new Date(),
+              }
+            : {}),
         },
       });
       orderId = order.id;

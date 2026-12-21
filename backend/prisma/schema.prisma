@@ -354,19 +354,28 @@ model Order {
 
   // Frete e seguro CONGELADOS no momento do cálculo (feat/pagamento-frete-
   // pedido, ver lib/payment/orderTotals.ts e CONTEXT.md "Pagamento – total
-  // do pedido"). Tudo nullable: pedidos gravados antes desta migration (e o
-  // fluxo atual do WhatsApp, que não chama computeOrderTotals) continuam
-  // válidos com esses campos nulos. `itemsTotal`/`totalAmount` são SEMPRE
-  // recalculados no servidor a partir do Product.price atual + da cotação
-  // de frete — nunca aceitos do navegador.
+  // do pedido"). Tudo nullable: pedidos gravados antes desta migration
+  // continuam válidos com esses campos nulos.
+  //
+  // DOIS significados diferentes por `channel` (fix/pedido-whatsapp-frete-
+  // snapshot, ver CONTEXT.md): no checkout Pix (`channel="pix"`),
+  // `shippingCost`/`insuranceCost`/`shippingService`/`shippingDeadlineDays`/
+  // `itemsTotal`/`totalAmount` são SEMPRE recalculados e CONFIRMADOS no
+  // servidor (computeOrderTotals), nunca aceitos do navegador. No fluxo do
+  // WhatsApp (`channel="whatsapp"`, `order.routes.ts`), os mesmos campos
+  // (exceto `totalAmount`, nunca gravado por esta rota) são um SNAPSHOT
+  // informado pelo próprio cliente no carrinho — não confirmado nem
+  // recalculado pelo servidor (ver `shippingQuote` em order.schema.ts). A
+  // tela admin (OrderDetail.tsx) avisa essa diferença para pedidos do
+  // WhatsApp.
   shippingCost         Decimal?  @db.Decimal(10, 2) // frete puro, sem seguro
   insuranceCost        Decimal?  @db.Decimal(10, 2) // 0 quando recusado/não aplicável
   shippingService      String? // ex.: "PAC", "SEDEX" — serviço da opção escolhida na cotação
   shippingDeadlineDays Int? // prazo (dias) da opção escolhida, quando a cotação informa
   shippingPostalCode   String? // CEP de destino usado NESTA cotação (cópia congelada de `postalCode`)
-  shippingQuotedAt     DateTime? // quando computeOrderTotals calculou/congelou estes valores pela última vez
-  itemsTotal           Decimal?  @db.Decimal(10, 2) // soma de Product.price atual × quantidade
-  totalAmount          Decimal?  @db.Decimal(10, 2) // itemsTotal + shippingCost + insuranceCost — valor cobrado no Pix
+  shippingQuotedAt     DateTime? // quando o frete acima foi calculado/congelado pela última vez (Pix: computeOrderTotals; WhatsApp: no momento do POST /api/orders)
+  itemsTotal           Decimal?  @db.Decimal(10, 2) // Pix: soma de Product.price atual × quantidade. WhatsApp: soma do snapshot de itens informado pelo cliente (quantidade × unitPrice), nunca validado contra Product.price
+  totalAmount          Decimal?  @db.Decimal(10, 2) // itemsTotal + shippingCost + insuranceCost — valor cobrado no Pix. NUNCA gravado no fluxo WhatsApp (continua null — ver "Total estimado (WhatsApp)" = `totalEstimate`, não este campo)
 
   // Token público de acesso ao pedido (feat/pagamento-checkout-api) — usado
   // SÓ por GET /api/checkout/:orderId/status, nunca o id interno (cuid)

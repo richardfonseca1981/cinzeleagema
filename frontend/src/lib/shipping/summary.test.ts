@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { QUOTE_CACHE_TTL_MS, type StoredShipping } from "./storage";
-import { destinationFor, insuranceDeltaBRL, resolveShippingSummary, sameShipping, shippingAmountBRL } from "./summary";
+import { destinationFor, insuranceDeltaBRL, resolveShippingSummary, sameShipping, shippingAmountBRL, shippingQuoteSnapshot } from "./summary";
 import type { ShippingOption, ShippingQuoteResult, ShippingUnavailableReason } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -235,5 +235,76 @@ describe("destinationFor", () => {
   it("usa a cidade da cotação se o nome do CEP não foi guardado", () => {
     const s = stored({ city: null, state: null });
     expect(destinationFor(s, resolveShippingSummary(s, "a:1", NOW))).toMatchObject({ city: "São Paulo", state: "SP" });
+  });
+});
+
+describe("shippingQuoteSnapshot (fix/pedido-whatsapp-frete-snapshot)", () => {
+  it("'none'/'a combinar': null (sem custo definido para gravar)", () => {
+    expect(shippingQuoteSnapshot({ kind: "none" }, "01001000")).toBeNull();
+    expect(shippingQuoteSnapshot({ kind: "arrange", reason: "over_limits", international: false, fresh: true }, "01001000")).toBeNull();
+  });
+
+  it("internacional (mesmo cotado): null — formato de CEP diferente do validado pelo backend", () => {
+    const s = resolveShippingSummary(
+      stored({ country: "US", quote: { result: result([dhl], { mode: "international" }), signature: "a:1", savedAt: NOW }, selection: "intl-1" }),
+      "a:1",
+      NOW
+    );
+    expect(shippingQuoteSnapshot(s, "")).toBeNull();
+  });
+
+  it("nacional cotado, sem seguro opcional: frete puro = priceBRL, sem seguro, valor declarado null", () => {
+    const s = resolveShippingSummary(stored(), "a:1", NOW);
+    expect(shippingQuoteSnapshot(s, "01001000")).toEqual({
+      postalCode: "01001000",
+      service: "PAC",
+      deliveryDays: 8, // deliveryDaysMax
+      shippingCost: 30,
+      insuranceCost: 0,
+      declaredValueBRL: null,
+    });
+  });
+
+  it("nacional cotado, seguro disponível e incluído: frete puro sem seguro + custo do seguro separado", () => {
+    const withInsurance = { ...pac, priceWithoutInsuranceBRL: 22 };
+    const s = resolveShippingSummary(
+      withQuote(result([withInsurance], { insuranceValueBRL: 2500 }), { selection: "pac", insuranceEnabled: true }),
+      "a:1",
+      NOW
+    );
+    expect(shippingQuoteSnapshot(s, "01001000")).toEqual({
+      postalCode: "01001000",
+      service: "PAC",
+      deliveryDays: 8,
+      shippingCost: 22,
+      insuranceCost: 8,
+      declaredValueBRL: 2500,
+    });
+  });
+
+  it("nacional cotado, seguro disponível mas RECUSADO: insuranceCost 0, mas valor declarado continua informado", () => {
+    const withInsurance = { ...pac, priceWithoutInsuranceBRL: 22 };
+    const s = resolveShippingSummary(
+      withQuote(result([withInsurance], { insuranceValueBRL: 2500 }), { selection: "pac", insuranceEnabled: false, insuranceAcknowledged: true }),
+      "a:1",
+      NOW
+    );
+    expect(shippingQuoteSnapshot(s, "01001000")).toEqual({
+      postalCode: "01001000",
+      service: "PAC",
+      deliveryDays: 8,
+      shippingCost: 22,
+      insuranceCost: 0,
+      declaredValueBRL: 2500,
+    });
+  });
+
+  it("prazo: usa deliveryDaysMin quando Max é null; null quando os dois são null", () => {
+    const onlyMin = { ...pac, deliveryDaysMax: null };
+    const noDeadline = { ...pac, deliveryDaysMin: null, deliveryDaysMax: null };
+    const s1 = resolveShippingSummary(withQuote(result([onlyMin]), { selection: "pac" }), "a:1", NOW);
+    const s2 = resolveShippingSummary(withQuote(result([noDeadline]), { selection: "pac" }), "a:1", NOW);
+    expect(shippingQuoteSnapshot(s1, "01001000")?.deliveryDays).toBe(5);
+    expect(shippingQuoteSnapshot(s2, "01001000")?.deliveryDays).toBeNull();
   });
 });
