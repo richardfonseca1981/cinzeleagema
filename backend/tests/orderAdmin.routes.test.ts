@@ -68,6 +68,12 @@ describe("GET /api/admin/orders", () => {
     expect(res.body.items.map((i: { id: string }) => i.id)).toEqual([newer.id, older.id]);
 
     const newerItem = res.body.items[0];
+    // feat/order-number: número de exibição sempre presente, ≥1001 (a
+    // migration reinicia a sequência nesse valor — ver orderNumber.test.ts)
+    // e diferente entre os dois pedidos criados aqui.
+    expect(typeof newerItem.orderNumber).toBe("number");
+    expect(newerItem.orderNumber).toBeGreaterThanOrEqual(1001);
+    expect(res.body.items[1].orderNumber).not.toBe(newerItem.orderNumber);
     expect(newerItem.documentMasked).toBe("*********00");
     expect(newerItem.total).toBe(450.5);
     expect(newerItem.customerName).toBe("Maria Silva");
@@ -116,6 +122,43 @@ describe("GET /api/admin/orders", () => {
 
     expect(res.body.total).toBe(1);
     expect(res.body.items[0].id).toBe(whatsapp.id);
+  });
+
+  it("filtra por orderNumber (feat/order-number)", async () => {
+    await makeOrder();
+    const target = await makeOrder();
+
+    const res = await request(app).get("/api/admin/orders").query({ orderNumber: target.orderNumber }).set(authHeader);
+
+    expect(res.body.total).toBe(1);
+    expect(res.body.items[0].id).toBe(target.id);
+    expect(res.body.items[0].orderNumber).toBe(target.orderNumber);
+  });
+
+  it("orderNumber combinável com status: só casa quando os dois batem", async () => {
+    const match = await makeOrder({ status: "pago" });
+    await makeOrder({ status: "criado" }); // mesmo tipo, status diferente — nunca deveria casar
+
+    const matchRes = await request(app)
+      .get("/api/admin/orders")
+      .query({ orderNumber: match.orderNumber, status: "pago" })
+      .set(authHeader);
+    expect(matchRes.body.total).toBe(1);
+    expect(matchRes.body.items[0].id).toBe(match.id);
+
+    // Mesmo orderNumber, status errado — não deve devolver nada.
+    const mismatchRes = await request(app)
+      .get("/api/admin/orders")
+      .query({ orderNumber: match.orderNumber, status: "criado" })
+      .set(authHeader);
+    expect(mismatchRes.body.total).toBe(0);
+  });
+
+  it("orderNumber inexistente: lista vazia, nunca erro", async () => {
+    await makeOrder();
+    const res = await request(app).get("/api/admin/orders").query({ orderNumber: 999999 }).set(authHeader);
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(0);
   });
 
   it("paginação: page/pageSize controlam a janela e o total reflete todos os pedidos", async () => {
@@ -219,6 +262,8 @@ describe("GET /api/admin/orders/:id", () => {
     const res = await request(app).get(`/api/admin/orders/${order.id}`).set(authHeader);
 
     expect(res.status).toBe(200);
+    // feat/order-number: o detalhe devolve o mesmo orderNumber gravado.
+    expect(res.body.orderNumber).toBe(order.orderNumber);
     expect(res.body.email).toBe("maria@example.com");
     expect(res.body.document).toBe("12345678901");
     expect(res.body.street).toBe("Rua das Pedras");

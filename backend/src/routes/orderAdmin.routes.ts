@@ -17,6 +17,7 @@ orderAdminRouter.use(requireAuth);
 // na resposta, nunca repassado bruto.
 const ORDER_LIST_SELECT = {
   id: true,
+  orderNumber: true,
   createdAt: true,
   customerName: true,
   customerPhone: true,
@@ -32,10 +33,11 @@ const ORDER_LIST_SELECT = {
 orderAdminRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { status, channel, page, pageSize } = listOrdersQuerySchema.parse(req.query);
+    const { status, channel, orderNumber, page, pageSize } = listOrdersQuerySchema.parse(req.query);
     const where = {
       ...(status ? { status } : {}),
       ...(channel ? { channel } : {}),
+      ...(orderNumber ? { orderNumber } : {}),
     };
 
     const [orders, total] = await Promise.all([
@@ -52,6 +54,7 @@ orderAdminRouter.get(
     res.json({
       items: orders.map((order) => ({
         id: order.id,
+        orderNumber: order.orderNumber,
         createdAt: order.createdAt,
         customerName: order.customerName,
         customerPhone: order.customerPhone,
@@ -100,6 +103,7 @@ orderAdminRouter.get(
 
     res.json({
       id: order.id,
+      orderNumber: order.orderNumber,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
       customerName: order.customerName,

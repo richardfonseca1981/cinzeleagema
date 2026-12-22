@@ -316,6 +316,19 @@ model Order {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
 
+  // Número sequencial só para EXIBIÇÃO humana (admin, WhatsApp, e-mail —
+  // feat/order-number) — `id` (cuid acima) continua a chave interna em toda
+  // URL/rota/referência técnica, nunca substituído. Sequência própria do
+  // Postgres (SERIAL), começando em 1001 (ver ALTER SEQUENCE na migration
+  // desta coluna) — decisão do dono, sem backfill: a tabela `Order` está
+  // vazia no momento deste PR, então não existe pedido antigo para renumerar;
+  // se um dia houver linha antes de aplicar esta migration em algum
+  // ambiente, ela só recebe o próximo número da sequência (não
+  // necessariamente em ordem de `createdAt`). NUNCA exposto em rota
+  // pública (`order.routes.ts`/`checkout.routes.ts`) — só nas rotas de
+  // admin (`orderAdmin.routes.ts`), que já exigem `requireAuth`.
+  orderNumber Int @unique @default(autoincrement())
+
   customerName  String
   customerPhone String
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { Pagination } from "../components/Pagination";
@@ -7,6 +7,11 @@ import { ManualReviewBadge, ORDER_STATUS_LABELS, OrderStatusBadge } from "../com
 import type { AdminOrderListItem, OrderStatus } from "../types";
 
 const DEFAULT_PAGE_SIZE = 20;
+// Debounce da busca por número (feat/order-number) — mesma ideia de
+// ProductList.tsx (busca por texto), mas sem o ref de "confirmação" dele:
+// aqui não existe carga assíncrona de categorias disputando com o usuário
+// digitando, então o debounce simples já evita 1 requisição por tecla.
+const ORDER_NUMBER_SEARCH_DEBOUNCE_MS = 300;
 
 const STATUS_OPTIONS = Object.keys(ORDER_STATUS_LABELS) as OrderStatus[];
 
@@ -25,6 +30,15 @@ function channelLabel(channel: string): string {
   if (channel === "whatsapp") return "WhatsApp";
   if (channel === "pix") return "Pix (checkout)";
   return channel;
+}
+
+// "#1001" — ou o cuid (truncado, só pra não quebrar o layout) se por algum
+// motivo `orderNumber` não vier (pedido anterior à migration desta coluna,
+// se algum dia existir; a coluna é NOT NULL para tudo criado depois dela —
+// feat/order-number). Defensivo de propósito, mesmo a API sempre devolver
+// um número hoje.
+function orderLabel(order: Pick<AdminOrderListItem, "id" | "orderNumber">): string {
+  return order.orderNumber ? `#${order.orderNumber}` : order.id.slice(0, 8);
 }
 
 // "Mostrando 1–20 de 45 pedidos" — mesma lógica de lib/pagination.ts
@@ -48,6 +62,7 @@ export function OrderList() {
   const [searchParams, setSearchParams] = useSearchParams();
   const status = (searchParams.get("status") as OrderStatus | null) ?? "";
   const channel = searchParams.get("channel") ?? "";
+  const orderNumberParam = searchParams.get("orderNumber") ?? "";
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
 
   const [data, setData] = useState<PageData | null>(null);
@@ -55,7 +70,13 @@ export function OrderList() {
   const [loadError, setLoadError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
-  function update(patch: { status?: string; channel?: string; page?: number }) {
+  // Campo de busca por número — estado local para não disparar 1 requisição
+  // por tecla (debounce abaixo); sincronizado de volta com a URL quando ela
+  // muda por fora (Voltar/F5), mesma ideia de ProductList.tsx.
+  const [orderNumberInput, setOrderNumberInput] = useState(orderNumberParam);
+  const committedOrderNumberRef = useRef(orderNumberParam);
+
+  function update(patch: { status?: string; channel?: string; orderNumber?: string; page?: number }) {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (patch.status !== undefined) {
@@ -65,6 +86,10 @@ export function OrderList() {
       if (patch.channel !== undefined) {
         if (patch.channel) next.set("channel", patch.channel);
         else next.delete("channel");
+      }
+      if (patch.orderNumber !== undefined) {
+        if (patch.orderNumber) next.set("orderNumber", patch.orderNumber);
+        else next.delete("orderNumber");
       }
       // Trocar um filtro sempre volta para a página 1 (a página atual pode
       // não existir mais no resultado filtrado).
@@ -76,6 +101,26 @@ export function OrderList() {
   }
 
   useEffect(() => {
+    if (orderNumberParam === committedOrderNumberRef.current) return;
+    committedOrderNumberRef.current = orderNumberParam;
+    setOrderNumberInput(orderNumberParam);
+  }, [orderNumberParam]);
+
+  useEffect(() => {
+    // Só dígitos (mesmo texto de erro do input abaixo) — qualquer outra
+    // coisa (vazio, letras, "0", número negativo) limpa o filtro em vez de
+    // mandar uma busca inválida pro backend (z.coerce.number().positive()).
+    const digitsOnly = /^[1-9]\d*$/.test(orderNumberInput.trim()) ? orderNumberInput.trim() : "";
+    if (digitsOnly === orderNumberParam) return;
+    const timer = setTimeout(() => {
+      committedOrderNumberRef.current = digitsOnly;
+      update({ orderNumber: digitsOnly });
+    }, ORDER_NUMBER_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderNumberInput]);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(false);
@@ -84,6 +129,7 @@ export function OrderList() {
       .listOrders({
         status: status || undefined,
         channel: channel || undefined,
+        orderNumber: orderNumberParam ? Number(orderNumberParam) : undefined,
         page,
         pageSize: DEFAULT_PAGE_SIZE,
       })
@@ -102,7 +148,7 @@ export function OrderList() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, channel, page, reloadTick]);
+  }, [status, channel, orderNumberParam, page, reloadTick]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -115,6 +161,15 @@ export function OrderList() {
       </div>
 
       <div className="mb-4 flex flex-wrap gap-3">
+        <input
+          type="text"
+          inputMode="numeric"
+          value={orderNumberInput}
+          onChange={(e) => setOrderNumberInput(e.target.value)}
+          placeholder="Buscar por nº do pedido"
+          aria-label="Buscar por número do pedido"
+          className={fieldClass}
+        />
         <select
           value={status}
           onChange={(e) => update({ status: e.target.value })}
@@ -163,6 +218,7 @@ export function OrderList() {
         <table className={`w-full text-left text-sm transition-opacity ${loading && data ? "opacity-60" : ""}`}>
           <thead className="bg-[#F8FAFC] text-[#64748B]">
             <tr>
+              <th className="px-4 py-2">Nº</th>
               <th className="px-4 py-2">Data</th>
               <th className="px-4 py-2">Cliente</th>
               <th className="px-4 py-2">Telefone</th>
@@ -176,25 +232,28 @@ export function OrderList() {
           <tbody>
             {loading && !data && (
               <tr>
-                <td colSpan={8} className="px-4 py-6 text-center text-[#64748B]">
+                <td colSpan={9} className="px-4 py-6 text-center text-[#64748B]">
                   Carregando...
                 </td>
               </tr>
             )}
             {!loading && !loadError && items.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center">
+                <td colSpan={9} className="px-4 py-10 text-center">
                   <p className="font-medium text-[#1A1A1A]">
-                    {status || channel ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
+                    {status || channel || orderNumberParam ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
                   </p>
                   <p className="mt-1 text-sm text-[#64748B]">
-                    {status || channel ? "Tente ajustar os filtros." : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
+                    {status || channel || orderNumberParam
+                    ? "Tente ajustar os filtros."
+                    : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
                   </p>
                 </td>
               </tr>
             )}
             {items.map((order) => (
               <tr key={order.id} className="border-t border-[#E2E8F0]">
+                <td className="px-4 py-2 text-[#1A1A1A]">{orderLabel(order)}</td>
                 <td className="px-4 py-2 text-[#64748B]">{formatDateTime(order.createdAt)}</td>
                 <td className="px-4 py-2 text-[#1A1A1A]">{order.customerName}</td>
                 <td className="px-4 py-2 text-[#64748B]">{order.customerPhone}</td>
@@ -223,9 +282,13 @@ export function OrderList() {
         {loading && !data && <p className="px-1 py-6 text-center text-sm text-[#64748B]">Carregando...</p>}
         {!loading && !loadError && items.length === 0 && (
           <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-10 text-center">
-            <p className="font-medium text-[#1A1A1A]">{status || channel ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}</p>
+            <p className="font-medium text-[#1A1A1A]">
+              {status || channel || orderNumberParam ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
+            </p>
             <p className="mt-1 text-sm text-[#64748B]">
-              {status || channel ? "Tente ajustar os filtros." : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
+              {status || channel || orderNumberParam
+                ? "Tente ajustar os filtros."
+                : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
             </p>
           </div>
         )}
@@ -235,7 +298,9 @@ export function OrderList() {
             className={`rounded-lg border border-[#E2E8F0] bg-white p-4 transition-opacity ${loading && data ? "opacity-60" : ""}`}
           >
             <div className="mb-2 flex items-start justify-between gap-2">
-              <p className="font-medium text-[#1A1A1A]">{order.customerName}</p>
+              <p className="font-medium text-[#1A1A1A]">
+                {orderLabel(order)} · {order.customerName}
+              </p>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <OrderStatusBadge status={order.status} />
                 {order.requiresManualReview && <ManualReviewBadge reason={order.manualReviewReason} />}

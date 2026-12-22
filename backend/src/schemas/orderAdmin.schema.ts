@@ -19,6 +19,10 @@ export const listOrdersQuerySchema = z.object({
   // Texto livre (Order.channel não é enum, ver schema.prisma) — hoje só
   // "whatsapp" existe de verdade, mas o filtro não trava num valor fixo.
   channel: z.string().min(1).optional(),
+  // Busca pelo número de exibição do pedido (feat/order-number) — combinável
+  // com status/channel (vira mais uma condição no `where`, ver
+  // orderAdmin.routes.ts). `coerce` porque chega como string na querystring.
+  orderNumber: z.coerce.number().int().positive().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(20),
 });
