@@ -18,7 +18,7 @@ function escapeRegExp(value: string): string {
 }
 
 function expectedUpdatedAt(locale: string): string {
-  return new Intl.DateTimeFormat(locale).format(new Date(2026, 11, 7));
+  return new Intl.DateTimeFormat(locale).format(new Date(2026, 11, 22));
 }
 
 function renderPrivacy() {
@@ -117,5 +117,40 @@ describe("Privacy", () => {
     renderPrivacy();
     await screen.findByRole("heading", { level: 1, name: "Privacy Policy" });
     expect(screen.getByText(`Last updated: ${expectedUpdatedAt("en")}`)).toBeInTheDocument();
+  });
+
+  // feat/pix-textos-legais-aceite: dados coletados no checkout com Pix
+  // (e-mail, CPF/CNPJ, endereço completo) e o Mercado Pago como processador
+  // do pagamento entram na política — sem link (URL oficial não confirmado).
+  it("inclui e-mail, CPF/CNPJ e endereço de entrega entre os dados do pedido com Pix (pt-BR)", async () => {
+    renderPrivacy();
+    await screen.findByRole("heading", { level: 1, name: "Política de Privacidade" });
+    expect(screen.getByText(/pedimos também seu e-mail, CPF ou CNPJ e o endereço completo de entrega/)).toBeInTheDocument();
+  });
+
+  it("lista o Mercado Pago como processador do pagamento Pix, sem link (pt-BR)", async () => {
+    renderPrivacy();
+    await screen.findByRole("heading", { level: 1, name: "Política de Privacidade" });
+    const item = screen.getByText(/Mercado Pago, processador do pagamento/);
+    expect(item).toBeInTheDocument();
+    expect(item.querySelector("a")).toBeNull();
+  });
+
+  it("retenção de 5 anos cobre CEP/endereço do Pix e o CEP gravado no pedido do WhatsApp, distinto do CEP só do navegador (pt-BR)", async () => {
+    renderPrivacy();
+    await screen.findByRole("heading", { level: 1, name: "Política de Privacidade" });
+    expect(
+      screen.getByText(/quando o carrinho tinha frete nacional definido, o CEP usado nessa cotação/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/pelo WhatsApp ou pelo Pix no site/)).toBeInTheDocument();
+    expect(screen.getByText(/CEP que você digita só para calcular o frete no carrinho sem fechar o pedido/)).toBeInTheDocument();
+  });
+
+  it("mostra o Mercado Pago e os mesmos dados de retenção também em inglês", async () => {
+    await i18n.changeLanguage("en");
+    renderPrivacy();
+    await screen.findByRole("heading", { level: 1, name: "Privacy Policy" });
+    expect(screen.getByText(/Mercado Pago, the payment processor/)).toBeInTheDocument();
+    expect(screen.getByText(/CPF or CNPJ \(Brazilian tax ID\), and your full delivery address/)).toBeInTheDocument();
   });
 });

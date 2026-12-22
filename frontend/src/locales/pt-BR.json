@@ -293,6 +293,14 @@
     "insuranceLabel": "Quero proteger meu pedido com seguro de envio",
     "insuranceDeclineAck": "Atenção: sem o seguro, se a peça for extraviada, roubada ou danificada no transporte, a transportadora não ressarcirá o valor dela, e esse risco será seu.",
     "insuranceDeclineError": "Confirme que está de acordo para continuar sem o seguro.",
+    "termsLabelPrefix": "Li e aceito os ",
+    "termsLinkSaleTerms": "Termos de Venda",
+    "termsLabelMiddle1": ", a ",
+    "termsLinkPrivacy": "Política de Privacidade",
+    "termsLabelMiddle2": " e a ",
+    "termsLinkExchangePolicy": "Política de Troca e Devolução",
+    "termsLabelSuffix": ".",
+    "termsRequiredHint": "Marque esta caixa para habilitar o botão de pagamento.",
     "submit": "Gerar Pix",
     "submitting": "Gerando Pix...",
     "talkOnWhatsapp": "Falar no WhatsApp",
@@ -463,7 +471,7 @@
     "whatWeCollectTitle": "O que coletamos",
     "whatWeCollectBody": "Medição do site (Google Analytics): páginas vistas, origem do tráfego, termos digitados na busca do catálogo, cliques em elementos como os botões de WhatsApp e e-mail, adicionar ao pedido e cotação de frete. Nessa medição nunca enviamos ao Google o CEP completo, dados de pagamento, nome, telefone ou e-mail. Da cotação de frete, o Google recebe apenas cidade e estado.",
     "orderDataTitle": "Dados que você informa ao fazer um pedido",
-    "orderDataBody": "Ao finalizar um pedido, pedimos seu nome e telefone. Usamos esses dados apenas para falar com você sobre o pedido: confirmar as peças, o pagamento e a entrega. O site registra, no banco de dados da loja, seu nome, telefone, os itens escolhidos, o valor total estimado, a escolha do seguro do envio (quando aplicável) e a data do pedido, para registro e atendimento do pedido. O site também abre uma conversa no WhatsApp com a mensagem pronta, que só é enviada se você clicar em enviar. Tratamos esses dados para executar o pedido e atender sua solicitação (LGPD, art. 7º, V).",
+    "orderDataBody": "Ao finalizar um pedido pelo WhatsApp, pedimos seu nome e telefone. Usamos esses dados apenas para falar com você sobre o pedido: confirmar as peças, o pagamento e a entrega. O site registra, no banco de dados da loja, seu nome, telefone, os itens escolhidos, o valor total estimado, a escolha do seguro do envio (quando aplicável) e a data do pedido, para registro e atendimento do pedido. O site também abre uma conversa no WhatsApp com a mensagem pronta, que só é enviada se você clicar em enviar. Quando o pagamento é feito pelo Pix diretamente no site, pedimos também seu e-mail, CPF ou CNPJ e o endereço completo de entrega (rua, número, complemento, bairro, cidade, UF e CEP), necessários para processar o pagamento e providenciar o envio. Tratamos esses dados para executar o pedido e atender sua solicitação (LGPD, art. 7º, V).",
     "shippingCalcTitle": "Cálculo de frete",
     "shippingCalcBody": "Para calcular o frete, o CEP que você digita é enviado ao nosso servidor, que consulta o ViaCEP (para identificar cidade e estado) e o Melhor Envio (para calcular preço e prazo). Esses serviços recebem o CEP e os dados da encomenda, mas não o seu nome nem o seu telefone. O CEP fica salvo apenas no seu navegador, para você não perder a cotação ao recarregar a página.",
     "consentTitle": "Consentimento e Google Consent Mode",
@@ -481,12 +489,13 @@
     "sharingListHosting": "Vercel e Railway, hospedagem do site e do servidor — recebem o endereço IP de quem acessa.",
     "sharingListPhotos": "Cloudflare, hospedagem das fotos das peças.",
     "sharingListShipping": "ViaCEP e Melhor Envio, para calcular o frete.",
+    "sharingListPayment": "Mercado Pago, processador do pagamento quando você paga pelo Pix diretamente no site — recebe os dados necessários para processar esse pagamento e tem política de privacidade própria.",
     "sharingListWhatsapp": "WhatsApp/Meta, quando você inicia uma conversa.",
     "sharingClosing": "Não vendemos seus dados.",
     "internationalTransferTitle": "Transferência internacional",
     "internationalTransferBody": "Alguns desses serviços, como Google, Vercel, Railway e Cloudflare, podem processar dados em servidores fora do Brasil. Quando isso ocorre, observamos as regras da LGPD para transferência internacional de dados.",
     "retentionTitle": "Por quanto tempo guardamos os dados",
-    "retentionBody": "Medição no Google Analytics: 14 meses. Dados guardados no seu navegador (carrinho, frete, idioma): até você limpar os dados do navegador. Escolha de cookies: até você mudá-la. Nome, telefone e itens de um pedido: guardados por 5 anos, para cumprimento de obrigações legais, exercício regular de direitos e atendimento a reclamações do consumidor; depois desse prazo, são excluídos ou anonimizados.",
+    "retentionBody": "Medição no Google Analytics: 14 meses. Dados guardados no seu navegador (carrinho, frete, idioma): até você limpar os dados do navegador. Escolha de cookies: até você mudá-la. Nome, telefone, itens do pedido e, quando o carrinho tinha frete nacional definido, o CEP usado nessa cotação: guardados por 5 anos a partir de qualquer pedido (pelo WhatsApp ou pelo Pix no site), para cumprimento de obrigações legais, exercício regular de direitos e atendimento a reclamações do consumidor. No pagamento pelo Pix no site, guardamos pelo mesmo prazo de 5 anos também seu e-mail, CPF ou CNPJ e o endereço completo de entrega. Depois desse prazo, esses dados são excluídos ou anonimizados. Isso não inclui o CEP que você digita só para calcular o frete no carrinho sem fechar o pedido — esse fica somente no seu navegador (ver \"Cálculo de frete\" acima).",
     "rightsTitle": "Seus direitos (LGPD)",
     "rightsBody": "Você pode pedir, a qualquer momento, pelo e-mail {{email}}: confirmação de que tratamos seus dados; acesso; correção de dados incorretos; anonimização, bloqueio ou eliminação de dados desnecessários; portabilidade; informação sobre com quem compartilhamos seus dados; e revogação do consentimento (que também pode ser feita direto pelo link \"Preferências de cookies\" no rodapé). Respondemos em até 15 dias. Você também pode apresentar reclamação à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.",
     "contactTitle": "Contato",
@@ -524,7 +533,9 @@
     "howToRequestStep1": "Fale conosco por {{email}} ou pelo WhatsApp, com número do pedido e, se for defeito, fotos.",
     "howToRequestStep2": "Aguarde nossas instruções de envio. Não envie a peça antes.",
     "howToRequestStep3": "Envie a peça bem embalada. Acompanhe a postagem pelo código.",
-    "howToRequestStep4": "Avisamos assim que recebermos e conferirmos, e seguimos com a troca ou o reembolso."
+    "howToRequestStep4": "Avisamos assim que recebermos e conferirmos, e seguimos com a troca ou o reembolso.",
+    "pixOrderTitle": "8. Pedidos pagos pelo Pix no site",
+    "pixOrderBody": "Quando você escolhe pagar pelo Pix diretamente no site, a peça fica reservada por tempo limitado enquanto aguardamos a confirmação do pagamento. O pedido só é confirmado depois que o pagamento é aprovado; se o prazo terminar sem a confirmação, a reserva é liberada automaticamente e a peça volta a ficar disponível — isso não é uma troca ou devolução, porque nenhum pagamento chegou a ser cobrado."
   },
   "saleTerms": {
     "metaTitle": "Termos de Venda — Cinzel e a Gema",
@@ -556,6 +567,8 @@
     "jurisdictionTitle": "8. Foro",
     "jurisdictionBody": "Fica eleito o foro da comarca de Pederneiras/SP, sem prejuízo do direito do consumidor de propor ação no foro do seu domicílio, conforme o Código de Defesa do Consumidor.",
     "insuranceTitle": "9. Seguro do envio",
-    "insuranceBody": "No fechamento do pedido, o comprador pode escolher contratar o seguro do envio, cujo valor é calculado sobre o valor da peça e informado antes da confirmação. Com o seguro, em caso de extravio, roubo ou avaria durante o transporte, a Cinzel e a Gema acionará a transportadora e adotará as providências cabíveis. Se o comprador optar por não contratar o seguro, ele declara ter sido informado de que a transportadora não ressarcirá o valor da peça nessas hipóteses e assume esse risco."
+    "insuranceBody": "No fechamento do pedido, o comprador pode escolher contratar o seguro do envio, cujo valor é calculado sobre o valor da peça e informado antes da confirmação. Com o seguro, em caso de extravio, roubo ou avaria durante o transporte, a Cinzel e a Gema acionará a transportadora e adotará as providências cabíveis. Se o comprador optar por não contratar o seguro, ele declara ter sido informado de que a transportadora não ressarcirá o valor da peça nessas hipóteses e assume esse risco.",
+    "pixPurchaseTitle": "10. Compra com pagamento pelo Pix no site",
+    "pixPurchaseBody": "Ao escolher pagar pelo Pix diretamente no site (em vez de fechar pelo WhatsApp), a peça — sempre única — fica reservada por tempo limitado enquanto aguardamos a confirmação do pagamento. O QR Code e o código copia-e-cola gerados têm prazo de validade, exibido na tela de pagamento. O pedido só é confirmado depois que o pagamento é aprovado; se o prazo terminar sem o pagamento ser confirmado, a reserva é liberada automaticamente e a peça volta a ficar disponível para outra pessoa comprar."
   }
 }

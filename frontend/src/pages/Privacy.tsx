@@ -15,7 +15,7 @@ const CONTACT_EMAIL = import.meta.env.VITE_CONTACT_EMAIL;
 
 // Data fixa do último texto publicado — atualizar manualmente sempre que o
 // conteúdo desta página mudar de fato (não é a data do build).
-const UPDATED_AT = "2026-12-07";
+const UPDATED_AT = "2026-12-22";
 
 export function Privacy() {
   const { t, i18n } = useTranslation();
@@ -86,6 +86,7 @@ export function Privacy() {
             <li>{t("privacy.sharingListHosting")}</li>
             <li>{t("privacy.sharingListPhotos")}</li>
             <li>{t("privacy.sharingListShipping")}</li>
+            <li>{t("privacy.sharingListPayment")}</li>
             <li>{t("privacy.sharingListWhatsapp")}</li>
           </ul>
           <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("privacy.sharingClosing")}</p>

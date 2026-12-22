@@ -16,7 +16,7 @@ const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER;
 
 // Data fixa do último texto publicado — atualizar manualmente sempre que o
 // conteúdo desta página mudar de fato (não é a data do build).
-const UPDATED_AT = "2026-12-07";
+const UPDATED_AT = "2026-12-22";
 
 export function ExchangePolicy() {
   const { t, i18n } = useTranslation();
@@ -117,6 +117,16 @@ export function ExchangePolicy() {
             <li>{t("exchangePolicy.howToRequestStep3")}</li>
             <li>{t("exchangePolicy.howToRequestStep4")}</li>
           </ol>
+        </section>
+
+        {/* feat/pix-textos-legais-aceite — só o que o código faz. Não é uma
+            regra de troca/devolução de verdade (nenhum pagamento chega a ser
+            cobrado se o Pix não for confirmado a tempo); existe aqui só para
+            não deixar essa dúvida sem resposta nesta página. Sem números de
+            minutos fixos e sem regra de reembolso pós-envio/pós-entrega. */}
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("exchangePolicy.pixOrderTitle")}</h2>
+          <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("exchangePolicy.pixOrderBody")}</p>
         </section>
       </div>
       <WhatsAppFloatingButton whatsappHref={WHATSAPP_HREF} />

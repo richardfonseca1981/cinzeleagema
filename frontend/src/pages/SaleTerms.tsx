@@ -17,7 +17,7 @@ const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER;
 
 // Data fixa do último texto publicado — atualizar manualmente sempre que o
 // conteúdo desta página mudar de fato (não é a data do build).
-const UPDATED_AT = "2026-11-26";
+const UPDATED_AT = "2026-12-22";
 
 export function SaleTerms() {
   const { t, i18n } = useTranslation();
@@ -110,6 +110,16 @@ export function SaleTerms() {
         <section className="mt-8">
           <h2 className="text-lg font-semibold">{t("saleTerms.insuranceTitle")}</h2>
           <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("saleTerms.insuranceBody")}</p>
+        </section>
+
+        {/* feat/pix-textos-legais-aceite — só o que o código faz (reserva,
+            prazo do QR/copia-e-cola, confirmação após pagamento, liberação ao
+            expirar). Sem números de minutos (configuráveis, não fixos no
+            texto) e sem regra de reembolso pós-envio/pós-entrega (fora de
+            escopo, ver Política de Troca e Devolução). */}
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("saleTerms.pixPurchaseTitle")}</h2>
+          <p className="mt-2 leading-relaxed text-[#1A1A1A]">{t("saleTerms.pixPurchaseBody")}</p>
         </section>
       </div>
       <WhatsAppFloatingButton whatsappHref={WHATSAPP_HREF} />
