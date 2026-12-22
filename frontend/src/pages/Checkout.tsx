@@ -203,6 +203,9 @@ export function Checkout() {
 
     let delivered = false;
     let orderId: string | null = null;
+    // Número sequencial de exibição (feat/order-number, PR 2) — mesma
+    // origem/fallback do orderId acima (null se a gravação falhou).
+    let orderNumber: number | null = null;
     // true só quando POST /api/orders de fato respondeu OK — nunca quando
     // cai no catch (409 peca_vendida/peca_reservada, ou qualquer outra
     // falha de rede/servidor). Separado de "delivered" (que é sempre false
@@ -221,6 +224,7 @@ export function Checkout() {
       });
       delivered = result.delivered;
       orderId = result.orderId ?? null;
+      orderNumber = result.orderNumber ?? null;
       orderCreatedOk = true;
     } catch (err) {
       // Peça vendida (fix/peca-vendida-apos-pagamento): única exceção que
@@ -255,6 +259,7 @@ export function Checkout() {
           customerPhone: normalizedPhone,
           rateApproximate: isRateApproximate(exchangeRateInfo, Date.now()),
           orderId,
+          orderNumber,
         });
         // NUNCA whatsapp_click aqui — esse evento é só para o botão flutuante
         // e "consultar preço" (ver CONTEXT.md "SEO — Rodada 3: conversões").

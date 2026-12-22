@@ -244,6 +244,12 @@ export interface CreateOrderResult {
   // a gravação falhou (nunca bloqueia o fallback do WhatsApp). Ausente em
   // backends antigos — por isso opcional.
   orderId?: string | null;
+  // Número sequencial de exibição (feat/order-number, PR 2) — ao lado do
+  // orderId (cuid), só para a linha do WhatsApp e o assunto do e-mail ao
+  // lojista. null quando a gravação falhou (mesmo caso de orderId); ausente
+  // em backends antigos — por isso opcional. orderId (cuid) continua a
+  // chave interna; nada aqui afeta rotas públicas/checkout.
+  orderNumber?: number | null;
 }
 
 // GET /api/shipping/status (admin, somente leitura) — nunca traz valores de

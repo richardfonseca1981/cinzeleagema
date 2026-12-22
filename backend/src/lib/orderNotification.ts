@@ -4,6 +4,15 @@ import type { CreateOrderInput } from "../schemas/order.schema";
 
 export interface NewOrderForNotification extends CreateOrderInput {
   id: string;
+  // Número sequencial de exibição (feat/order-number, PR 2) — usado no
+  // assunto/corpo no lugar do cuid. null quando a coluna ainda não existia
+  // no momento da gravação (backend antigo) ou veio ausente por algum
+  // outro motivo; o fallback é sempre o cuid (`id`), nunca quebra o envio.
+  orderNumber?: number | null;
+}
+
+function orderLabel(order: NewOrderForNotification): string | number {
+  return order.orderNumber ?? order.id;
 }
 
 // ORDER_NOTIFY_EMAIL (destino) + credenciais SMTP (ver lib/email.ts) — sem
@@ -18,7 +27,7 @@ function formatBRL(value: number): string {
 
 function buildNotificationText(order: NewOrderForNotification): string {
   const lines = [
-    `Novo pedido iniciado no site (nº ${order.id}).`,
+    `Novo pedido iniciado no site (nº ${orderLabel(order)}).`,
     "Ainda não é uma venda confirmada — o comprador chegou ao fim do checkout, mas fecha pelo WhatsApp.",
     "",
     `Cliente: ${order.customerName}`,
@@ -42,7 +51,7 @@ export async function sendNewOrderNotification(order: NewOrderForNotification): 
 
   await sendEmail({
     to: env.ORDER_NOTIFY_EMAIL,
-    subject: `Novo pedido #${order.id} — Cinzel e a Gema`,
+    subject: `Novo pedido #${orderLabel(order)} — Cinzel e a Gema`,
     text: buildNotificationText(order),
   });
 }

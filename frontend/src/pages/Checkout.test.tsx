@@ -194,6 +194,33 @@ describe("Checkout — eventos (GA4)", () => {
     expect(window.open).toHaveBeenCalled();
     expect(trackEvent).not.toHaveBeenCalledWith("generate_lead", expect.anything());
   });
+
+  // feat/order-number PR 2: a linha "Pedido nº" da mensagem do WhatsApp usa o
+  // orderNumber devolvido pela API (não mais o cuid) quando ele vem presente.
+  it("usa o orderNumber da API na mensagem do WhatsApp (linha 'Pedido nº')", async () => {
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: false, orderId: "order-1", orderNumber: 1001 });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    const [url] = vi.mocked(window.open).mock.calls[0];
+    const message = decodeURIComponent(String(url).split("text=")[1]);
+    expect(message).toContain("Pedido nº 1001");
+    expect(message).not.toContain("order-1");
+  });
+
+  // orderNumber ausente (backend antigo/gravação sem o campo): cai no cuid,
+  // mesmo comportamento de antes do PR 2.
+  it("sem orderNumber: a mensagem do WhatsApp cai no cuid (orderId), como antes", async () => {
+    vi.mocked(api.createOrder).mockResolvedValue({ delivered: false, orderId: "order-1" });
+    renderCheckout();
+
+    await fillAndSubmit();
+
+    const [url] = vi.mocked(window.open).mock.calls[0];
+    const message = decodeURIComponent(String(url).split("text=")[1]);
+    expect(message).toContain("Pedido nº order-1");
+  });
 });
 
 describe("Checkout — peça vendida (fix/peca-vendida-apos-pagamento)", () => {
