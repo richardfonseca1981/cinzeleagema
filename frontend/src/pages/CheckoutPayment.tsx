@@ -51,6 +51,7 @@ interface FormState {
   state: string;
   insuranceIncluded: boolean;
   insuranceAcknowledgedDecline: boolean;
+  termsAccepted: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -69,6 +70,10 @@ const EMPTY_FORM: FormState = {
   // lib/shipping/confirmFlow.ts applyQuote) — nunca parte desmarcado.
   insuranceIncluded: true,
   insuranceAcknowledgedDecline: false,
+  // Aceite dos Termos de Venda/Política de Privacidade/Política de Troca e
+  // Devolução — obrigatório antes de pagar (ver checkbox abaixo). Nunca
+  // marcado por padrão, diferente do seguro.
+  termsAccepted: false,
 };
 
 type FieldErrors = Partial<Record<keyof FormState, boolean>>;
@@ -125,6 +130,7 @@ export function CheckoutPayment() {
     if (!form.city.trim()) next.city = true;
     if (!(BRAZIL_UFS as readonly string[]).includes(form.state)) next.state = true;
     if (!form.insuranceIncluded && !form.insuranceAcknowledgedDecline) next.insuranceAcknowledgedDecline = true;
+    if (!form.termsAccepted) next.termsAccepted = true;
     return next;
   }
 
@@ -432,6 +438,39 @@ export function CheckoutPayment() {
               )}
             </div>
 
+            <div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.termsAccepted}
+                  onChange={(e) => set("termsAccepted", e.target.checked)}
+                  aria-invalid={Boolean(errors.termsAccepted)}
+                  aria-describedby={!form.termsAccepted ? "terms-required-hint" : undefined}
+                  className="mt-0.5"
+                />
+                <span>
+                  {t("checkoutPayment.termsLabelPrefix")}
+                  <a href="/termos-de-venda" target="_blank" rel="noopener noreferrer" className="font-medium text-[#C78F50] underline underline-offset-2">
+                    {t("checkoutPayment.termsLinkSaleTerms")}
+                  </a>
+                  {t("checkoutPayment.termsLabelMiddle1")}
+                  <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="font-medium text-[#C78F50] underline underline-offset-2">
+                    {t("checkoutPayment.termsLinkPrivacy")}
+                  </a>
+                  {t("checkoutPayment.termsLabelMiddle2")}
+                  <a href="/troca-e-devolucao" target="_blank" rel="noopener noreferrer" className="font-medium text-[#C78F50] underline underline-offset-2">
+                    {t("checkoutPayment.termsLinkExchangePolicy")}
+                  </a>
+                  {t("checkoutPayment.termsLabelSuffix")}
+                </span>
+              </label>
+              {!form.termsAccepted && (
+                <p id="terms-required-hint" className="mt-1 text-sm text-[#DC2626]">
+                  {t("checkoutPayment.termsRequiredHint")}
+                </p>
+              )}
+            </div>
+
             {submitError && (
               <div className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-sm text-[#991B1B]" role="alert" data-testid="submit-error">
                 <p>{submitError}</p>
@@ -445,7 +484,7 @@ export function CheckoutPayment() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !form.termsAccepted}
               className="w-full rounded-lg bg-[#C78F50] px-4 py-3 font-semibold text-[#010B1A] transition hover:bg-[#B37D3F] disabled:opacity-50"
             >
               {submitting ? t("checkoutPayment.submitting") : t("checkoutPayment.submit")}

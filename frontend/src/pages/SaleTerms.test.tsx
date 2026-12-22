@@ -56,6 +56,20 @@ describe("SaleTerms", () => {
     expect(screen.getByText(/7\. Alterações destes termos/)).toBeInTheDocument();
     expect(screen.getByText("8. Foro")).toBeInTheDocument();
     expect(screen.getByText("9. Seguro do envio")).toBeInTheDocument();
+    expect(screen.getByText("10. Compra com pagamento pelo Pix no site")).toBeInTheDocument();
+  });
+
+  // feat/pix-textos-legais-aceite: só o que o código faz (reserva por peça
+  // única, prazo do QR/copia-e-cola, confirmação após pagamento, liberação
+  // automática ao expirar) — sem números de minutos fixos no texto.
+  it("seção do Pix descreve reserva, prazo do QR/copia-e-cola e confirmação só após o pagamento (pt-BR)", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.getByText(/fica reservada por tempo limitado enquanto aguardamos a confirmação do pagamento/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/O pedido só é confirmado depois que o pagamento é aprovado/)).toBeInTheDocument();
+    expect(screen.getByText(/a reserva é liberada automaticamente e a peça volta a ficar disponível/)).toBeInTheDocument();
   });
 
   it("interpola razão social, CNPJ, endereço, e-mail, WhatsApp e horário reais (pt-BR)", async () => {
@@ -120,5 +134,6 @@ describe("SaleTerms", () => {
     expect(privacyLink).toHaveAttribute("href", "/privacidade");
     expect(document.body.textContent).not.toMatch(/[[\]]/);
     expect(screen.getByText("9. Shipping insurance")).toBeInTheDocument();
+    expect(screen.getByText("10. Purchasing with Pix payment on the site")).toBeInTheDocument();
   });
 });

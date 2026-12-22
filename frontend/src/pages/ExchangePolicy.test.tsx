@@ -54,6 +54,18 @@ describe("ExchangePolicy", () => {
     expect(screen.getByText("5. Troca voluntária")).toBeInTheDocument();
     expect(screen.getByText(/6\. Peças sob encomenda/)).toBeInTheDocument();
     expect(screen.getByText("7. Como solicitar")).toBeInTheDocument();
+    expect(screen.getByText("8. Pedidos pagos pelo Pix no site")).toBeInTheDocument();
+  });
+
+  // feat/pix-textos-legais-aceite: só reserva/prazo/confirmação/liberação —
+  // nunca uma regra de reembolso pós-envio/pós-entrega (fora de escopo).
+  it("seção do Pix explica que a reserva expirada libera a peça e não é troca/devolução (pt-BR)", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.getByText(/a reserva é liberada automaticamente e a peça volta a ficar disponível/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/isso não é uma troca ou devolução, porque nenhum pagamento chegou a ser cobrado/)).toBeInTheDocument();
   });
 
   it("seção de extravio/roubo/avaria no transporte segue o seguro do envio, não a garantia de vício (pt-BR)", async () => {
@@ -120,6 +132,7 @@ describe("ExchangePolicy", () => {
     expect(screen.getByText(new RegExp(escapeRegExp(LEGAL_POLICY.serviceHours.en)))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`within ${LEGAL_POLICY.withdrawalDays} calendar days from the date`))).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[[\]]/);
+    expect(screen.getByText("8. Orders paid via Pix on the site")).toBeInTheDocument();
   });
 
   it("fora da versão em inglês, não mostra o aviso de prevalência do português (pt-BR)", async () => {

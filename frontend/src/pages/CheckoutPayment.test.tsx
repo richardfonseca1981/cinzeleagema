@@ -64,6 +64,8 @@ function renderPage() {
   );
 }
 
+const TERMS_CHECKBOX_NAME = /Li e aceito os Termos de Venda/;
+
 function fillValidForm() {
   fireEvent.change(screen.getByLabelText("Nome completo"), { target: { value: "Maria Silva" } });
   fireEvent.change(screen.getByLabelText("Telefone/WhatsApp"), { target: { value: "14999990000" } });
@@ -75,6 +77,7 @@ function fillValidForm() {
   fireEvent.change(screen.getByLabelText("Bairro"), { target: { value: "Bela Vista" } });
   fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "São Paulo" } });
   fireEvent.change(screen.getByLabelText("UF"), { target: { value: "SP" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: TERMS_CHECKBOX_NAME }));
 }
 
 const CHECKOUT_RESULT = {
@@ -109,9 +112,13 @@ describe("CheckoutPayment", () => {
     expect(screen.queryByLabelText("Nome completo")).not.toBeInTheDocument();
   });
 
-  it("submeter vazio: mostra erro em cada campo obrigatório, não chama a API", () => {
+  it("submeter vazio (com termos aceitos): mostra erro em cada campo obrigatório, não chama a API", () => {
     seedCart();
     renderPage();
+    // Termos aceitos de propósito aqui — senão o botão fica desabilitado e
+    // este teste não exercitaria validate() nos outros campos (ver describe
+    // "aceite dos Termos/Privacidade/Troca" abaixo para o checkbox em si).
+    fireEvent.click(screen.getByRole("checkbox", { name: TERMS_CHECKBOX_NAME }));
     fireEvent.click(screen.getByRole("button", { name: "Gerar Pix" }));
     expect(screen.getAllByText("Campo obrigatório.").length).toBeGreaterThan(0);
     expect(mockedCreateCheckout).not.toHaveBeenCalled();
@@ -259,5 +266,75 @@ describe("CheckoutPayment", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerar Pix" }));
     await waitFor(() => expect(screen.getByTestId("submit-error")).toBeInTheDocument());
     expect(screen.getByTestId("submit-error")).toHaveTextContent(/indisponível no momento/);
+  });
+
+  describe("aceite dos Termos de Venda/Política de Privacidade/Troca e Devolução", () => {
+    it("checkbox desmarcado (padrão): botão de pagar desabilitado e mensagem de aviso visível", () => {
+      seedCart();
+      renderPage();
+      expect(screen.getByRole("button", { name: "Gerar Pix" })).toBeDisabled();
+      expect(screen.getByText("Marque esta caixa para habilitar o botão de pagamento.")).toBeInTheDocument();
+    });
+
+    it("marcando o checkbox: habilita o botão de pagar e esconde o aviso", () => {
+      seedCart();
+      renderPage();
+      fireEvent.click(screen.getByRole("checkbox", { name: TERMS_CHECKBOX_NAME }));
+      expect(screen.getByRole("button", { name: "Gerar Pix" })).not.toBeDisabled();
+      expect(screen.queryByText("Marque esta caixa para habilitar o botão de pagamento.")).not.toBeInTheDocument();
+    });
+
+    it("desmarcando de novo: volta a desabilitar o botão", () => {
+      seedCart();
+      renderPage();
+      const checkbox = screen.getByRole("checkbox", { name: TERMS_CHECKBOX_NAME });
+      fireEvent.click(checkbox);
+      expect(screen.getByRole("button", { name: "Gerar Pix" })).not.toBeDisabled();
+      fireEvent.click(checkbox);
+      expect(screen.getByRole("button", { name: "Gerar Pix" })).toBeDisabled();
+    });
+
+    it("os 3 links apontam para as páginas certas, abrindo em nova aba com rel seguro", () => {
+      seedCart();
+      renderPage();
+      const saleTermsLink = screen.getByRole("link", { name: "Termos de Venda" });
+      expect(saleTermsLink).toHaveAttribute("href", "/termos-de-venda");
+      expect(saleTermsLink).toHaveAttribute("target", "_blank");
+      expect(saleTermsLink).toHaveAttribute("rel", "noopener noreferrer");
+
+      const privacyLink = screen.getByRole("link", { name: "Política de Privacidade" });
+      expect(privacyLink).toHaveAttribute("href", "/privacidade");
+      expect(privacyLink).toHaveAttribute("target", "_blank");
+      expect(privacyLink).toHaveAttribute("rel", "noopener noreferrer");
+
+      const exchangeLink = screen.getByRole("link", { name: "Política de Troca e Devolução" });
+      expect(exchangeLink).toHaveAttribute("href", "/troca-e-devolucao");
+      expect(exchangeLink).toHaveAttribute("target", "_blank");
+      expect(exchangeLink).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("submeter sem aceitar os termos (via validate(), defesa em profundidade): erro no campo, não chama a API", () => {
+      // O botão já fica desabilitado sem o aceite (teste acima) — este teste
+      // cobre validate() diretamente, caso o form seja submetido por outro
+      // caminho (ex.: Enter num campo de texto).
+      seedCart();
+      renderPage();
+      fireEvent.change(screen.getByLabelText("Nome completo"), { target: { value: "Maria Silva" } });
+      fireEvent.submit(screen.getByRole("button", { name: "Gerar Pix" }).closest("form")!);
+      expect(mockedCreateCheckout).not.toHaveBeenCalled();
+    });
+
+    it("também em inglês: texto do checkbox e os 3 links", async () => {
+      const i18n = (await import("../i18n")).default;
+      await i18n.changeLanguage("en");
+      seedCart();
+      renderPage();
+      expect(screen.getByRole("checkbox", { name: /I have read and accept the Sale Terms/ })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sale Terms" })).toHaveAttribute("href", "/termos-de-venda");
+      expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacidade");
+      expect(screen.getByRole("link", { name: "Return and Exchange Policy" })).toHaveAttribute("href", "/troca-e-devolucao");
+      expect(screen.getByText("Check this box to enable the payment button.")).toBeInTheDocument();
+      await i18n.changeLanguage("pt-BR");
+    });
   });
 });

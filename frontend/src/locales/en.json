@@ -293,6 +293,14 @@
     "insuranceLabel": "I want to protect my order with shipping insurance",
     "insuranceDeclineAck": "Warning: without insurance, if the item is lost, stolen, or damaged in transit, the carrier will not reimburse its value, and that risk will be yours.",
     "insuranceDeclineError": "Confirm you agree to proceed without insurance.",
+    "termsLabelPrefix": "I have read and accept the ",
+    "termsLinkSaleTerms": "Sale Terms",
+    "termsLabelMiddle1": ", the ",
+    "termsLinkPrivacy": "Privacy Policy",
+    "termsLabelMiddle2": ", and the ",
+    "termsLinkExchangePolicy": "Return and Exchange Policy",
+    "termsLabelSuffix": ".",
+    "termsRequiredHint": "Check this box to enable the payment button.",
     "submit": "Generate Pix",
     "submitting": "Generating Pix...",
     "talkOnWhatsapp": "Chat on WhatsApp",
@@ -480,7 +488,7 @@
     "whatWeCollectTitle": "What we collect",
     "whatWeCollectBody": "Site measurement (Google Analytics): pages viewed, traffic origin, terms typed into the catalog search, clicks on elements such as the WhatsApp and email buttons, add-to-order, and the shipping quote. In this measurement we never send Google your full postal code, payment data, name, phone number, or email. From the shipping quote, Google only receives city and state.",
     "orderDataTitle": "Data you provide when placing an order",
-    "orderDataBody": "When you place an order, we ask for your name and phone number. We use this data only to talk to you about the order: confirming the pieces, payment, and delivery. The site records, in the store's database, your name, phone number, the items chosen, the estimated total amount, the shipping insurance choice (when applicable), and the order date, for order record-keeping and service. The site also opens a WhatsApp conversation with the message already written, which is only sent if you click send. We process this data to fulfill the order and attend to your request (LGPD, art. 7, V).",
+    "orderDataBody": "When you place an order via WhatsApp, we ask for your name and phone number. We use this data only to talk to you about the order: confirming the pieces, payment, and delivery. The site records, in the store's database, your name, phone number, the items chosen, the estimated total amount, the shipping insurance choice (when applicable), and the order date, for order record-keeping and service. The site also opens a WhatsApp conversation with the message already written, which is only sent if you click send. When payment is made via Pix directly on the site, we also ask for your email, CPF or CNPJ (Brazilian tax ID), and your full delivery address (street, number, complement, neighborhood, city, state, and postal code), needed to process the payment and arrange delivery. We process this data to fulfill the order and attend to your request (LGPD, art. 7, V).",
     "shippingCalcTitle": "Shipping calculation",
     "shippingCalcBody": "To calculate shipping, the postal code you type is sent to our server, which queries ViaCEP (to identify the city and state) and Melhor Envio (to calculate price and delivery time). These services receive the postal code and the order's shipment data, but not your name or phone number. The postal code is saved only in your browser, so you don't lose the quote if the page reloads.",
     "consentTitle": "Consent and Google Consent Mode",
@@ -498,12 +506,13 @@
     "sharingListHosting": "Vercel and Railway, hosting for the site and the server — they receive the IP address of whoever accesses it.",
     "sharingListPhotos": "Cloudflare, hosting for the product photos.",
     "sharingListShipping": "ViaCEP and Melhor Envio, to calculate shipping.",
+    "sharingListPayment": "Mercado Pago, the payment processor when you pay via Pix directly on the site — it receives the data needed to process that payment and has its own privacy policy.",
     "sharingListWhatsapp": "WhatsApp/Meta, when you start a conversation.",
     "sharingClosing": "We do not sell your data.",
     "internationalTransferTitle": "International data transfer",
     "internationalTransferBody": "Some of these services, such as Google, Vercel, Railway, and Cloudflare, may process data on servers outside Brazil. When that happens, we follow LGPD's rules for international data transfer.",
     "retentionTitle": "How long we keep your data",
-    "retentionBody": "Google Analytics measurement: 14 months. Data stored in your browser (cart, shipping, language): until you clear your browser data. Cookie choice: until you change it. Name, phone number, and items from an order: kept for 5 years, to comply with legal obligations, exercise of rights, and handling of consumer complaints; after that period, they are deleted or anonymized.",
+    "retentionBody": "Google Analytics measurement: 14 months. Data stored in your browser (cart, shipping, language): until you clear your browser data. Cookie choice: until you change it. Name, phone number, order items, and, when the cart had a defined domestic shipping quote, the postal code used for that quote: kept for 5 years from any order (via WhatsApp or Pix on the site), to comply with legal obligations, exercise of rights, and handling of consumer complaints. For payment via Pix on the site, we also keep your email, CPF/CNPJ, and full delivery address for that same 5-year period. After that period, this data is deleted or anonymized. This does not include the postal code you type just to calculate shipping in the cart without placing an order — that stays only in your browser (see \"Shipping calculation\" above).",
     "rightsTitle": "Your rights (LGPD)",
     "rightsBody": "You may request, at any time, by emailing {{email}}: confirmation that we process your data; access; correction of incorrect data; anonymization, blocking, or deletion of unnecessary data; portability; information about who we share your data with; and withdrawal of consent (which can also be done directly through the \"Cookie preferences\" link in the footer). We respond within 15 days. You can also file a complaint with Brazil's National Data Protection Authority (ANPD), at gov.br/anpd.",
     "contactTitle": "Contact",
@@ -541,7 +550,9 @@
     "howToRequestStep1": "Contact us at {{email}} or on WhatsApp, with your order number and, if it's a defect, photos.",
     "howToRequestStep2": "Wait for our shipping instructions. Do not send the piece before that.",
     "howToRequestStep3": "Send the piece well packaged. Track the shipment using the tracking code.",
-    "howToRequestStep4": "We'll let you know as soon as we receive and check it, and proceed with the exchange or refund."
+    "howToRequestStep4": "We'll let you know as soon as we receive and check it, and proceed with the exchange or refund.",
+    "pixOrderTitle": "8. Orders paid via Pix on the site",
+    "pixOrderBody": "When you choose to pay via Pix directly on the site, the item is reserved for a limited time while we wait for payment confirmation. The order is only confirmed after the payment is approved; if that window ends without confirmation, the reservation is automatically released and the item becomes available again — this is not an exchange or return, since no payment was ever charged."
   },
   "saleTerms": {
     "metaTitle": "Terms of Sale — Cinzel e a Gema",
@@ -573,6 +584,8 @@
     "jurisdictionTitle": "8. Jurisdiction",
     "jurisdictionBody": "The courts of Pederneiras/SP, Brazil, are elected as the jurisdiction for this agreement, without prejudice to the consumer's right to file a claim in the court of their own domicile, as provided by Brazil's Consumer Protection Code.",
     "insuranceTitle": "9. Shipping insurance",
-    "insuranceBody": "At checkout, the buyer may choose to purchase shipping insurance, whose price is calculated on the item's value and shown before confirmation. With insurance, in case of loss, theft or damage in transit, Cinzel e a Gema will contact the carrier and take the appropriate measures. If the buyer chooses not to purchase insurance, the buyer declares having been informed that the carrier will not reimburse the item's value in those cases and assumes that risk."
+    "insuranceBody": "At checkout, the buyer may choose to purchase shipping insurance, whose price is calculated on the item's value and shown before confirmation. With insurance, in case of loss, theft or damage in transit, Cinzel e a Gema will contact the carrier and take the appropriate measures. If the buyer chooses not to purchase insurance, the buyer declares having been informed that the carrier will not reimburse the item's value in those cases and assumes that risk.",
+    "pixPurchaseTitle": "10. Purchasing with Pix payment on the site",
+    "pixPurchaseBody": "When you choose to pay via Pix directly on the site (instead of closing the deal on WhatsApp), the item — always one-of-a-kind — is reserved for a limited time while we wait for payment confirmation. The QR Code and the copy-and-paste Pix code generated have an expiration time, shown on the payment screen. The order is only confirmed after the payment is approved; if that window ends without the payment being confirmed, the reservation is automatically released and the item becomes available again for someone else to buy."
   }
 }
