@@ -35,15 +35,18 @@ afterEach(() => {
 });
 
 describe("Order routes", () => {
-  it("grava o pedido no banco e responde delivered=false com o orderId", async () => {
+  it("grava o pedido no banco e responde delivered=false com o orderId e o orderNumber (feat/order-number PR 2)", async () => {
     const res = await request(app).post("/api/orders").send(validPayload);
 
     expect(res.status).toBe(200);
     expect(res.body.delivered).toBe(false);
     expect(typeof res.body.orderId).toBe("string");
+    expect(typeof res.body.orderNumber).toBe("number");
+    expect(Number.isInteger(res.body.orderNumber)).toBe(true);
 
     const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
     expect(saved).not.toBeNull();
+    expect(saved?.orderNumber).toBe(res.body.orderNumber);
     expect(saved?.customerName).toBe(validPayload.customerName);
     expect(saved?.customerPhone).toBe(validPayload.customerPhone);
     expect(saved?.items).toEqual(validPayload.items);
@@ -78,7 +81,7 @@ describe("Order routes", () => {
       const res = await request(app).post("/api/orders").send(validPayload);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ delivered: false, orderId: null });
+      expect(res.body).toEqual({ delivered: false, orderId: null, orderNumber: null });
       expect(consoleErrorSpy).toHaveBeenCalled();
       // Nenhum argumento do log pode conter nome/telefone do cliente (LGPD).
       for (const call of consoleErrorSpy.mock.calls) {
@@ -169,7 +172,7 @@ describe("Order routes", () => {
         .send({ ...validPayload, shippingInsurance: { included: false, valueBRL: 2500 } });
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ delivered: false, orderId: res.body.orderId });
+      expect(res.body).toEqual({ delivered: false, orderId: res.body.orderId, orderNumber: res.body.orderNumber });
 
       const saved = await prisma.order.findUnique({ where: { id: res.body.orderId } });
       expect(saved?.shippingInsurance).toEqual({ included: false, valueBRL: 2500 });
@@ -347,8 +350,30 @@ describe("Order routes", () => {
       expect(mockedSendEmail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: "lojista@example.com",
-          subject: expect.stringContaining(res.body.orderId),
-          text: expect.stringContaining(res.body.orderId),
+          subject: expect.stringContaining(String(res.body.orderNumber)),
+          text: expect.stringContaining(String(res.body.orderNumber)),
+        })
+      );
+    });
+
+    // feat/order-number PR 2: assunto e corpo passam a usar orderNumber (não
+    // mais o cuid) — o teste acima já cobre o caso comum; este confirma o
+    // fallback para quando a coluna vier ausente (nunca acontece de verdade
+    // hoje, Order.orderNumber é NOT NULL, mas é o contrato que
+    // orderNotification.ts promete).
+    it("sem orderNumber (coluna ausente/null): usa o cuid como antes, sem quebrar o envio", async () => {
+      env.ORDER_NOTIFY_EMAIL = "lojista@example.com";
+      env.SMTP_HOST = "smtp.example.com";
+      env.SMTP_USER = "usuario";
+      env.SMTP_PASSWORD = "senha";
+
+      const { sendNewOrderNotification } = await import("../src/lib/orderNotification");
+      await sendNewOrderNotification({ ...validPayload, id: "cuid-sem-numero", orderNumber: null });
+
+      expect(mockedSendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subject: expect.stringContaining("cuid-sem-numero"),
+          text: expect.stringContaining("cuid-sem-numero"),
         })
       );
     });

@@ -444,6 +444,34 @@ describe("linha do pedido (orderId, feat/registrar-pedidos)", () => {
   });
 });
 
+describe("linha do pedido (orderNumber, feat/order-number PR 2)", () => {
+  function buildWith(order: { orderId?: string | null; orderNumber?: number | null }) {
+    const s = stored({});
+    const summary = usable(s);
+    return normalizeSpaces(
+      buildWhatsAppMessage({
+        t: pt, lang: "pt-BR", exchangeRate: null, items, summary,
+        destination: destinationFor(s, summary), customerName: "Maria", customerPhone: "+5511999990000",
+        ...order,
+      })
+    );
+  }
+
+  it("com orderNumber e orderId: usa o n\u00famero (n\u00e3o o cuid)", () => {
+    const msg = buildWith({ orderId: "abc123", orderNumber: 1001 });
+    expect(msg.split("\n").slice(0, 2)).toEqual(["Ol\u00e1! Gostaria de fazer um pedido:", "Pedido n\u00ba 1001"]);
+  });
+
+  it("orderNumber ausente/null: cai no cuid (orderId) como antes", () => {
+    expect(buildWith({ orderId: "abc123", orderNumber: null }).split("\n")[1]).toBe("Pedido n\u00ba abc123");
+    expect(buildWith({ orderId: "abc123", orderNumber: undefined }).split("\n")[1]).toBe("Pedido n\u00ba abc123");
+  });
+
+  it("sem orderNumber nem orderId: a linha n\u00e3o aparece", () => {
+    expect(buildWith({ orderId: null, orderNumber: null })).not.toMatch(/Pedido n\u00ba/);
+  });
+});
+
 function normalizeSpaces(s: string): string {
   return s.replace(/[\u00a0\u202f]/g, " ");
 }

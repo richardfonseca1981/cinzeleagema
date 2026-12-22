@@ -23,8 +23,14 @@ export interface WhatsAppMessageInput {
   rateApproximate?: boolean;
   // Id do pedido gravado no backend (ver feat/registrar-pedidos), para o
   // lojista identificar o pedido na mensagem. null/ausente quando a gravação
-  // falhou ou o backend é antigo — a linha simplesmente não aparece.
+  // falhou ou o backend é antigo — a linha simplesmente não aparece (a menos
+  // que orderNumber abaixo esteja presente).
   orderId?: string | null;
+  // Número sequencial de exibição (feat/order-number, PR 2) — preferido ao
+  // cuid acima na linha "Pedido nº", pois é o que o lojista também vê no
+  // admin. null/ausente (gravação falhou ou backend antigo) cai no cuid
+  // (orderId) como antes; sem nenhum dos dois, a linha não aparece.
+  orderNumber?: number | null;
 }
 
 function destinationLine(t: TFunction, lang: string, d: MessageDestination): string {
@@ -60,7 +66,8 @@ export function buildWhatsAppMessage(input: WhatsAppMessageInput): string {
   });
 
   const lines: string[] = [t("checkout.whatsappMessage.intro")];
-  if (input.orderId) lines.push(t("checkout.whatsappMessage.orderId", { id: input.orderId }));
+  const orderLabel = input.orderNumber ?? input.orderId;
+  if (orderLabel) lines.push(t("checkout.whatsappMessage.orderId", { id: orderLabel }));
   lines.push(...itemLines);
   lines.push(t("checkout.whatsappMessage.subtotal", { amount: money(totals.subtotalCents) }));
 

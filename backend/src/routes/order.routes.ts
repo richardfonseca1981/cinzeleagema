@@ -16,6 +16,9 @@ export const orderRouter = Router();
 // lib/orderNotification.ts) — só para registro/atendimento da loja. SEMPRE
 // responde delivered=false, para o frontend cair no link do WhatsApp; nem a
 // gravação nem o e-mail podem atrasar ou derrubar essa resposta.
+// orderNumber (feat/order-number, PR 2) vai ao lado do orderId (cuid) só
+// para exibição humana — WhatsApp e e-mail usam ele na linha/assunto do
+// pedido, com fallback para o cuid se vier null (gravação falhou).
 orderRouter.post(
   "/",
   asyncHandler(async (req, res) => {
@@ -49,6 +52,7 @@ orderRouter.post(
     }
 
     let orderId: string | null = null;
+    let orderNumber: number | null = null;
     try {
       const order = await prisma.order.create({
         data: {
@@ -76,14 +80,15 @@ orderRouter.post(
         },
       });
       orderId = order.id;
+      orderNumber = order.orderNumber;
     } catch (err) {
       console.error("Falha ao gravar pedido no banco:", err);
     }
 
-    res.json({ delivered: false, orderId });
+    res.json({ delivered: false, orderId, orderNumber });
 
     if (orderId) {
-      notifyNewOrderInBackground({ ...data, shippingInsurance, id: orderId });
+      notifyNewOrderInBackground({ ...data, shippingInsurance, id: orderId, orderNumber });
     }
   })
 );
