@@ -185,10 +185,13 @@ export const api = {
   // Admin: lista de pedidos (feat/admin-pedidos-lista, PR 1) — somente
   // leitura, nunca endereço/e-mail/documento sem máscara (ver
   // orderAdmin.routes.ts). O detalhe completo é um PR futuro.
-  listOrders: (params: { status?: OrderStatus; channel?: string; page?: number; pageSize?: number } = {}) => {
+  listOrders: (params: { status?: OrderStatus; channel?: string; orderNumber?: number; page?: number; pageSize?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.status) query.set("status", params.status);
     if (params.channel) query.set("channel", params.channel);
+    // Busca por número de exibição (feat/order-number) — combinável com
+    // status/channel, mesmo padrão dos outros filtros desta lista.
+    if (params.orderNumber !== undefined) query.set("orderNumber", String(params.orderNumber));
     if (params.page !== undefined) query.set("page", String(params.page));
     if (params.pageSize !== undefined) query.set("pageSize", String(params.pageSize));
     return request<AdminOrderListResponse>(`/api/admin/orders?${query.toString()}`);

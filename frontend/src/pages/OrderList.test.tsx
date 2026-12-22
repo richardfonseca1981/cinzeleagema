@@ -23,6 +23,7 @@ const mockedListOrders = vi.mocked(api.listOrders);
 function makeOrder(overrides: Partial<AdminOrderListItem> = {}): AdminOrderListItem {
   return {
     id: "order-1",
+    orderNumber: 1001,
     createdAt: "2026-12-01T10:00:00.000Z",
     customerName: "Maria Silva",
     customerPhone: "+55 14 99999-0000",
@@ -149,5 +150,61 @@ describe("OrderList", () => {
     renderPage();
 
     expect(await screen.findByText("Mostrando 1–20 de 45 pedidos")).toBeInTheDocument();
+  });
+});
+
+describe("OrderList — número do pedido (feat/order-number)", () => {
+  it("mostra a coluna Nº com #<orderNumber> de cada pedido", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ orderNumber: 1001 })]));
+    renderPage();
+    await within(getTable()).findByText("#1001");
+  });
+
+  it("buscar por número (debounce): dispara a API com orderNumber e volta para a página 1", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ orderNumber: 1042 })]));
+    renderPage(["/admin/pedidos?page=2"]);
+    await within(getTable()).findByText("Maria Silva");
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ orderNumber: 1042 })]));
+
+    fireEvent.change(screen.getByLabelText("Buscar por número do pedido"), { target: { value: "1042" } });
+
+    await waitFor(() =>
+      expect(mockedListOrders).toHaveBeenCalledWith({ status: undefined, channel: undefined, orderNumber: 1042, page: 1, pageSize: 20 })
+    );
+  });
+
+  it("busca combinável com status: os dois filtros vão juntos na mesma chamada", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder()]));
+    renderPage();
+    await within(getTable()).findByText("Maria Silva");
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ status: "pago" })]));
+    fireEvent.change(screen.getByLabelText("Filtrar por status"), { target: { value: "pago" } });
+    await waitFor(() => expect(mockedListOrders).toHaveBeenCalledWith(expect.objectContaining({ status: "pago" })));
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ status: "pago", orderNumber: 1007 })]));
+    fireEvent.change(screen.getByLabelText("Buscar por número do pedido"), { target: { value: "1007" } });
+
+    await waitFor(() =>
+      expect(mockedListOrders).toHaveBeenCalledWith({ status: "pago", channel: undefined, orderNumber: 1007, page: 1, pageSize: 20 })
+    );
+  });
+
+  it("texto que não é um número positivo (letras, zero, negativo) limpa o filtro em vez de buscar algo inválido", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder()]));
+    renderPage();
+    await within(getTable()).findByText("Maria Silva");
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder()]));
+    fireEvent.change(screen.getByLabelText("Buscar por número do pedido"), { target: { value: "abc" } });
+
+    // Não deve nem chamar de novo (valor "limpo" já é o estado atual: sem filtro).
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(mockedListOrders).not.toHaveBeenCalled();
   });
 });

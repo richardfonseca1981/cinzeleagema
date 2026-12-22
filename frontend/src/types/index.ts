@@ -443,6 +443,10 @@ export type OrderStatus =
 // e-mail ou o documento sem máscara (isso só existirá no detalhe, PR 2).
 export interface AdminOrderListItem {
   id: string;
+  // Número sequencial de exibição (feat/order-number, começa em 1001) —
+  // `id` (cuid acima) continua a chave técnica de toda URL/rota; este campo
+  // é só para o Felipe identificar o pedido sem copiar um cuid gigante.
+  orderNumber: number;
   createdAt: string;
   customerName: string;
   customerPhone: string;
@@ -486,6 +490,8 @@ export interface AdminOrderPayment {
 
 export interface AdminOrderDetail {
   id: string;
+  // Ver AdminOrderListItem.orderNumber acima — mesmo campo, mesma regra.
+  orderNumber: number;
   createdAt: string;
   updatedAt: string;
   customerName: string;

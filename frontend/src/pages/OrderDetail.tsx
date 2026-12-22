@@ -180,7 +180,14 @@ export function OrderDetail() {
 
       <div className="mt-3 mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="break-all text-lg font-semibold text-[#1A1A1A]">Pedido {order.id}</h1>
+          {/* feat/order-number: número de exibição no título; o cuid
+              (chave técnica real, usada na URL/rotas) some pra discreto —
+              nunca o identificador principal pra humano, mas disponível
+              pra suporte copiar/colar numa dúvida técnica. Pedido sem
+              número (não deveria acontecer, coluna é NOT NULL — defensivo
+              mesmo assim) cai no cuid como título. */}
+          <h1 className="text-lg font-semibold text-[#1A1A1A]">{order.orderNumber ? `Pedido #${order.orderNumber}` : `Pedido ${order.id}`}</h1>
+          {order.orderNumber ? <p className="break-all text-xs text-[#94A3B8]">{order.id}</p> : null}
           <p className="text-sm text-[#64748B]">Criado em {formatDateTime(order.createdAt)} · Atualizado em {formatDateTime(order.updatedAt)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

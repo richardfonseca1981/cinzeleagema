@@ -29,6 +29,7 @@ const mockedUpdateNotes = vi.mocked(api.updateOrderNotes);
 function makeOrder(overrides: Partial<AdminOrderDetail> = {}): AdminOrderDetail {
   return {
     id: "order-1",
+    orderNumber: 1001,
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-01T10:00:00.000Z",
     customerName: "Maria Silva",
@@ -246,6 +247,24 @@ describe("OrderDetail", () => {
 
       await screen.findByText("Maria Silva");
       expect(screen.queryByText(/não confirmados pelo servidor/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("número do pedido (feat/order-number)", () => {
+    it("título mostra 'Pedido #<orderNumber>' e o cuid aparece pequeno e discreto logo abaixo", async () => {
+      mockedGetOrder.mockResolvedValue(makeOrder({ id: "cmxxm9kxa0006df4gzcir4ol5", orderNumber: 1001 }));
+      renderPage();
+
+      expect(await screen.findByText("Pedido #1001")).toBeInTheDocument();
+      expect(screen.getByText("cmxxm9kxa0006df4gzcir4ol5")).toBeInTheDocument();
+    });
+
+    it("sem orderNumber (defensivo — não deveria acontecer, coluna é NOT NULL): título cai no cuid, sem a linha discreta", async () => {
+      mockedGetOrder.mockResolvedValue(makeOrder({ id: "cmxxm9kxa0006df4gzcir4ol5", orderNumber: 0 }));
+      renderPage();
+
+      expect(await screen.findByText("Pedido cmxxm9kxa0006df4gzcir4ol5")).toBeInTheDocument();
+      expect(screen.queryByText("Pedido #0")).not.toBeInTheDocument();
     });
   });
 
