@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import i18n from "../i18n";
 import { ProductDetail } from "./ProductDetail";
 import { CartProvider } from "../lib/cart";
 import { ConsentProvider } from "../lib/consent";
@@ -89,9 +90,10 @@ function renderProductDetail(initialEntries: string[]) {
   );
 }
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
+  await i18n.changeLanguage("pt-BR");
 });
 
 describe("ProductDetail — slug", () => {
@@ -360,5 +362,75 @@ describe("ProductDetail — eventos (GA4)", () => {
       origin: "price_inquiry",
       page: "/catalogo/esfera-de-agata-a1b2c3",
     });
+  });
+});
+
+describe("ProductDetail — conteúdo educativo (feat/conteudo-mineral-tipo-peca)", () => {
+  it("nome com mineral e tipo reconhecidos: mostra os dois blocos, ABAIXO da descrição existente, sem alterá-la", async () => {
+    const product = makeProduct({ name: "Capela de Ametista", description: "Curadoria Exclusiva – Exemplar Único." });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "capela-de-ametista-a1b2c3", available: true });
+
+    renderProductDetail(["/catalogo/capela-de-ametista-a1b2c3"]);
+    await screen.findByText("Capela de Ametista");
+
+    // Descrição cadastrada continua intacta (nada de filtro/esconder aviso).
+    expect(screen.getByText("Curadoria Exclusiva – Exemplar Único.")).toBeInTheDocument();
+
+    expect(screen.getByTestId("about-piece-type")).toBeInTheDocument();
+    expect(screen.getByText("Sobre este tipo de peça")).toBeInTheDocument();
+    expect(screen.getByTestId("about-minerals")).toBeInTheDocument();
+    expect(screen.getByText("Sobre este mineral")).toBeInTheDocument();
+
+    // A descrição vem ANTES dos blocos educativos no DOM.
+    const description = screen.getByText("Curadoria Exclusiva – Exemplar Único.");
+    const pieceTypeBlock = screen.getByTestId("about-piece-type");
+    expect(description.compareDocumentPosition(pieceTypeBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("2 minerais reconhecidos: título no plural ('Sobre estes minerais')", async () => {
+    const product = makeProduct({ name: "Capela de Ametista com Calcita" });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "capela-a1b2c3", available: true });
+
+    renderProductDetail(["/catalogo/capela-a1b2c3"]);
+    await screen.findByText("Capela de Ametista com Calcita");
+
+    expect(screen.getByText("Sobre estes minerais")).toBeInTheDocument();
+    expect(screen.queryByText("Sobre este mineral")).not.toBeInTheDocument();
+  });
+
+  it("nome sem nenhuma keyword reconhecida: nenhum bloco educativo aparece", async () => {
+    const product = makeProduct({ name: "Pingente Dourado Liso" });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "pingente-a1b2c3", available: true });
+
+    renderProductDetail(["/catalogo/pingente-a1b2c3"]);
+    await screen.findByText("Pingente Dourado Liso");
+
+    expect(screen.queryByTestId("about-piece-type")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("about-minerals")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sobre este tipo de peça")).not.toBeInTheDocument();
+  });
+
+  it("peça sem nome: nenhum bloco educativo aparece (sem erro)", async () => {
+    const product = makeProduct({ name: null, sku: "SKU-X" });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "sku-x-a1b2c3", available: true });
+
+    renderProductDetail(["/catalogo/sku-x-a1b2c3"]);
+    await screen.findByText("SKU-X");
+
+    expect(screen.queryByTestId("about-piece-type")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("about-minerals")).not.toBeInTheDocument();
+  });
+
+  it("troca de idioma (PT/EN): blocos e descrição acompanham o idioma atual do site", async () => {
+    const product = makeProduct({ name: "Capela de Ametista" });
+    vi.mocked(api.getProductBySlug).mockResolvedValue({ product, canonicalSlug: "capela-de-ametista-a1b2c3", available: true });
+
+    await i18n.changeLanguage("en");
+    renderProductDetail(["/catalogo/capela-de-ametista-a1b2c3"]);
+    await screen.findByText("Capela de Ametista");
+
+    expect(screen.getByText("About this type of piece")).toBeInTheDocument();
+    expect(screen.getByText("About this mineral")).toBeInTheDocument();
+    expect(screen.queryByText("Sobre este tipo de peça")).not.toBeInTheDocument();
   });
 });
