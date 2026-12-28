@@ -63,6 +63,7 @@ export function OrderList() {
   const status = (searchParams.get("status") as OrderStatus | null) ?? "";
   const channel = searchParams.get("channel") ?? "";
   const orderNumberParam = searchParams.get("orderNumber") ?? "";
+  const manualReviewOnly = searchParams.get("requiresManualReview") === "true";
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
 
   const [data, setData] = useState<PageData | null>(null);
@@ -76,7 +77,7 @@ export function OrderList() {
   const [orderNumberInput, setOrderNumberInput] = useState(orderNumberParam);
   const committedOrderNumberRef = useRef(orderNumberParam);
 
-  function update(patch: { status?: string; channel?: string; orderNumber?: string; page?: number }) {
+  function update(patch: { status?: string; channel?: string; orderNumber?: string; requiresManualReview?: boolean; page?: number }) {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (patch.status !== undefined) {
@@ -90,6 +91,10 @@ export function OrderList() {
       if (patch.orderNumber !== undefined) {
         if (patch.orderNumber) next.set("orderNumber", patch.orderNumber);
         else next.delete("orderNumber");
+      }
+      if (patch.requiresManualReview !== undefined) {
+        if (patch.requiresManualReview) next.set("requiresManualReview", "true");
+        else next.delete("requiresManualReview");
       }
       // Trocar um filtro sempre volta para a página 1 (a página atual pode
       // não existir mais no resultado filtrado).
@@ -130,6 +135,7 @@ export function OrderList() {
         status: status || undefined,
         channel: channel || undefined,
         orderNumber: orderNumberParam ? Number(orderNumberParam) : undefined,
+        requiresManualReview: manualReviewOnly || undefined,
         page,
         pageSize: DEFAULT_PAGE_SIZE,
       })
@@ -148,7 +154,7 @@ export function OrderList() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, channel, orderNumberParam, page, reloadTick]);
+  }, [status, channel, orderNumberParam, manualReviewOnly, page, reloadTick]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -194,6 +200,14 @@ export function OrderList() {
           {/* fix/checkout-canal-pix: POST /api/checkout agora grava channel="pix" */}
           <option value="pix">Pix (checkout)</option>
         </select>
+        <label className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm">
+          <input
+            type="checkbox"
+            checked={manualReviewOnly}
+            onChange={(e) => update({ requiresManualReview: e.target.checked })}
+          />
+          Revisão manual
+        </label>
       </div>
 
       {loadError && (
@@ -241,10 +255,10 @@ export function OrderList() {
               <tr>
                 <td colSpan={9} className="px-4 py-10 text-center">
                   <p className="font-medium text-[#1A1A1A]">
-                    {status || channel || orderNumberParam ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
+                    {status || channel || orderNumberParam || manualReviewOnly ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
                   </p>
                   <p className="mt-1 text-sm text-[#64748B]">
-                    {status || channel || orderNumberParam
+                    {status || channel || orderNumberParam || manualReviewOnly
                     ? "Tente ajustar os filtros."
                     : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
                   </p>
@@ -283,10 +297,10 @@ export function OrderList() {
         {!loading && !loadError && items.length === 0 && (
           <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-10 text-center">
             <p className="font-medium text-[#1A1A1A]">
-              {status || channel || orderNumberParam ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
+              {status || channel || orderNumberParam || manualReviewOnly ? "Nenhum pedido encontrado" : "Nenhum pedido registrado ainda"}
             </p>
             <p className="mt-1 text-sm text-[#64748B]">
-              {status || channel || orderNumberParam
+              {status || channel || orderNumberParam || manualReviewOnly
                 ? "Tente ajustar os filtros."
                 : "Pedidos do WhatsApp e do checkout aparecem aqui conforme chegam."}
             </p>

@@ -33,11 +33,12 @@ const ORDER_LIST_SELECT = {
 orderAdminRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { status, channel, orderNumber, page, pageSize } = listOrdersQuerySchema.parse(req.query);
+    const { status, channel, orderNumber, requiresManualReview, page, pageSize } = listOrdersQuerySchema.parse(req.query);
     const where = {
       ...(status ? { status } : {}),
       ...(channel ? { channel } : {}),
       ...(orderNumber ? { orderNumber } : {}),
+      ...(requiresManualReview !== undefined ? { requiresManualReview } : {}),
     };
 
     const [orders, total] = await Promise.all([

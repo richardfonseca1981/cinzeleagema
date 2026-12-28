@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import type { Payment } from "@prisma/client";
+import type { Order, Payment } from "@prisma/client";
 import { prisma } from "../prisma";
 import { assertTransition, canTransition } from "../orderStatus";
 import { hasActiveReservation } from "../reservation/reservationService";
@@ -28,6 +28,19 @@ const MIN_MINUTES_REMAINING_TO_CREATE_PIX = 3;
 
 function isUniqueConstraintViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
+
+// Descrição mostrada pelo provedor Pix ao comprador (ex.: no app do banco) —
+// orderNumber (nº de exibição, feat/order-number) no lugar do cuid interno
+// sempre que existir; o cuid é só o fallback defensivo. Tipo PRÓPRIO (não
+// `Pick<Order, ...>`) de propósito, mesma convenção de
+// lib/orderNotification.ts (NewOrderForNotification.orderNumber) — a coluna
+// é NOT NULL para todo pedido criado hoje, mas o fallback precisa continuar
+// testável mesmo sem um jeito de gravar essa ausência no banco de verdade.
+export function paymentDescription(order: { id: string; orderNumber: number | null }): string {
+  return order.orderNumber
+    ? `Pedido #${order.orderNumber} - Cinzel e a Gema`
+    : `Pedido ${order.id} — Cinzel e a Gema`;
 }
 
 // Cria (ou devolve, se já existir) o Payment PENDING de um pedido e a
@@ -110,7 +123,7 @@ export async function createPixPayment(orderId: string, now: Date = new Date()):
   const charge = await provider.createCharge({
     orderId,
     amount: Number(amount),
-    description: `Pedido ${orderId} — Cinzel e a Gema`,
+    description: paymentDescription(order),
     payer: { name: order.customerName, email: order.email, document: order.document },
     expiresAt: chargeExpiresAt,
     idempotencyKey: payment.id,
@@ -136,9 +149,18 @@ export async function createPixPayment(orderId: string, now: Date = new Date()):
   });
 }
 
+// Dispara o e-mail certo para a loja depois de um applyPaymentEvent — ver
+// paymentWebhook.routes.ts, sempre chamado DEPOIS do commit da transação
+// abaixo (nunca dentro dela: e-mail é side effect de I/O externo, nunca deve
+// segurar/falhar a transação do pagamento). Presente só nas transições que
+// de fato acabaram de acontecer agora (isFirstTimeInThisStatus) — um webhook
+// repetido nunca dispara o e-mail de novo.
+export type PaymentNotification = { type: "approved" | "manual_review"; order: Order };
+
 export interface ApplyPaymentEventResult {
   applied: boolean;
   payment: Payment;
+  notification?: PaymentNotification;
 }
 
 // Aplica um NormalizedWebhookEvent (já validado/parseado por
@@ -178,6 +200,10 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
 
     const order = await tx.order.findUnique({ where: { id: payment.orderId } });
 
+    // Ver PaymentNotification acima — só preenchido numa transição de
+    // verdade (isFirstTimeInThisStatus), nunca num webhook repetido.
+    let notification: PaymentNotification | undefined;
+
     if (event.status === "approved") {
       if (isFirstTimeInThisStatus) {
         // updateMany (não update por id em loop): idempotente por
@@ -187,7 +213,8 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
 
         if (order) {
           if (canTransition(order.status, "pago")) {
-            await tx.order.update({ where: { id: order.id }, data: { status: "pago" } });
+            const paidOrder = await tx.order.update({ where: { id: order.id }, data: { status: "pago" } });
+            notification = { type: "approved", order: paidOrder };
 
             // Marca a(s) peça(s) como vendida/indisponível — MESMO sinal que
             // o admin já usa hoje para uma venda pelo WhatsApp (`active:
@@ -223,18 +250,21 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
             // revisão manual (nunca um novo valor de OrderStatus) em vez de
             // forçar "pago" sobre um estado que não permite essa transição.
             // Quem decide reembolsar ou honrar o pedido é o Felipe,
-            // manualmente — ainda não há e-mail automático para isso (ver
-            // CONTEXT.md), por isso o log em nível ERROR (fácil de buscar)
-            // é a notificação que existe hoje. Nenhum dado pessoal no log —
-            // só o id do pedido.
+            // manualmente — o log em nível ERROR (fácil de buscar) continua
+            // existindo mesmo com o e-mail "[AÇÃO NECESSÁRIA]" abaixo
+            // (feat/pix-prontidao-aviso-analytics): o e-mail pode falhar
+            // silenciosamente (sem SMTP configurado, erro de envio etc.),
+            // então o log nunca deixa de ser a fonte de verdade. Nenhum
+            // dado pessoal no log — só o id do pedido.
             console.error(`[payment] approved-after-expiry order=${order.id}`);
-            await tx.order.update({
+            const reviewOrder = await tx.order.update({
               where: { id: order.id },
               data: {
                 requiresManualReview: true,
                 manualReviewReason: `Pagamento aprovado com o pedido em status "${order.status}" (esperado: aguardando_pagamento) — reserva pode ter expirado ou a peça pode ter sido vendida a outro comprador. Decidir manualmente: reembolsar ou honrar o pedido.`,
               },
             });
+            notification = { type: "manual_review", order: reviewOrder };
           }
         }
       }
@@ -278,6 +308,6 @@ export async function applyPaymentEvent(event: NormalizedWebhookEvent): Promise<
       }
     }
 
-    return { applied: true, payment: updatedPayment };
+    return { applied: true, payment: updatedPayment, notification };
   });
 }

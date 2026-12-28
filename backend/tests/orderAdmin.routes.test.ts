@@ -174,6 +174,29 @@ describe("GET /api/admin/orders", () => {
     expect(res.body.pageSize).toBe(2);
   });
 
+  it("filtra por requiresManualReview (feat/pix-prontidao-aviso-analytics)", async () => {
+    await makeOrder({ status: "pago" }); // sem revisão manual
+    const emRevisao = await makeOrder({
+      status: "expirado",
+      requiresManualReview: true,
+      manualReviewReason: "Pagamento aprovado com o pedido em status errado",
+    });
+
+    const res = await request(app).get("/api/admin/orders").query({ requiresManualReview: "true" }).set(authHeader);
+
+    expect(res.body.total).toBe(1);
+    expect(res.body.items[0].id).toBe(emRevisao.id);
+  });
+
+  it("sem requiresManualReview na query: mostra tudo (pedidos em revisão manual e os demais)", async () => {
+    await makeOrder({ status: "pago" });
+    await makeOrder({ status: "expirado", requiresManualReview: true, manualReviewReason: "Motivo X" });
+
+    const res = await request(app).get("/api/admin/orders").set(authHeader);
+
+    expect(res.body.total).toBe(2);
+  });
+
   it("repassa requiresManualReview/manualReviewReason", async () => {
     await makeOrder({
       status: "pago",
