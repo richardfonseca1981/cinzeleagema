@@ -7,9 +7,10 @@ import { cleanDatabase } from "./helpers";
 import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
 import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
 import { expireStaleReservations, reservePiece } from "../src/lib/reservation/reservationService";
-import { applyPaymentEvent, createPixPayment, PIX_SAFETY_MARGIN_MINUTES } from "../src/lib/payment/paymentService";
+import { applyPaymentEvent, createPixPayment, paymentDescription, PIX_SAFETY_MARGIN_MINUTES } from "../src/lib/payment/paymentService";
 import { MissingReservationError, OrderNotFoundError, PaymentNotFoundError, PixDeadlineTooSoonError } from "../src/lib/payment/errors";
 import { InvalidOrderTransitionError } from "../src/lib/orderStatus";
+import { FakePaymentProvider } from "../src/lib/payment/fakeProvider";
 import type { NormalizedWebhookEvent } from "../src/lib/payment/types";
 
 // Mesmo setup de tests/orderTotals.test.ts (duplicado de propósito — mesma
@@ -92,7 +93,37 @@ async function makeOrder(productId: string, opts: { unitPrice?: number; status?:
   });
 }
 
+// feat/pix-prontidao-aviso-analytics: a descrição enviada ao provedor Pix
+// (o que o comprador vê no app do banco) passa a usar orderNumber.
+describe("paymentDescription", () => {
+  it("com orderNumber: 'Pedido #<nº> - Cinzel e a Gema'", () => {
+    expect(paymentDescription({ id: "cuid-qualquer", orderNumber: 1001 })).toBe("Pedido #1001 - Cinzel e a Gema");
+  });
+
+  it("sem orderNumber (null): usa o cuid como alternativa, sem quebrar", () => {
+    expect(paymentDescription({ id: "cuid-sem-numero", orderNumber: null })).toBe("Pedido cuid-sem-numero — Cinzel e a Gema");
+  });
+});
+
 describe("createPixPayment", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("descrição enviada ao provedor usa o orderNumber real do pedido (feat/pix-prontidao-aviso-analytics)", async () => {
+    const createChargeSpy = vi.spyOn(FakePaymentProvider.prototype, "createCharge");
+    const product = await makeProduct();
+    const order = await makeOrder(product.id);
+    await reservePiece(product.id, order.id);
+
+    await createPixPayment(order.id);
+
+    expect(createChargeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ description: `Pedido #${order.orderNumber} - Cinzel e a Gema` })
+    );
+  });
+
+
   it("recalcula o valor a partir do Product.price ATUAL + frete recalculado — nunca do unitPrice/totalEstimate do pedido", async () => {
     const product = await makeProduct(500); // preço real
     const order = await makeOrder(product.id, { unitPrice: 1 }); // pedido "mandou" R$1
@@ -334,6 +365,40 @@ describe("applyPaymentEvent", () => {
     const secondAlert = (await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).mlPauseAlertAt;
 
     expect(secondAlert?.getTime()).toBe(firstAlert?.getTime());
+  });
+
+  // feat/pix-prontidao-aviso-analytics: `notification` é só o SINAL que o
+  // webhook usa para decidir qual e-mail disparar (ver
+  // paymentWebhook.routes.test.ts para o envio de verdade, mockado) —
+  // applyPaymentEvent em si nunca manda e-mail, só devolve essa informação.
+  it("approved pela primeira vez: notification = { type: 'approved', order }", async () => {
+    const { order, payment } = await setupPendingPayment();
+
+    const result = await applyPaymentEvent(approvedEvent(payment));
+
+    expect(result.notification?.type).toBe("approved");
+    expect(result.notification?.order.id).toBe(order.id);
+  });
+
+  it("approved repetido (webhook duplicado): notification ausente na segunda chamada", async () => {
+    const { payment } = await setupPendingPayment();
+
+    await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+    const second = await applyPaymentEvent(approvedEvent(payment, "evt-1"));
+
+    expect(second.notification).toBeUndefined();
+  });
+
+  it("approved depois da reserva expirar: notification = { type: 'manual_review', order } com o motivo gravado", async () => {
+    const { order, reservation, payment } = await setupPendingPayment();
+    await prisma.reservation.update({ where: { id: reservation.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await expireStaleReservations(new Date());
+
+    const result = await applyPaymentEvent(approvedEvent(payment));
+
+    expect(result.notification?.type).toBe("manual_review");
+    expect(result.notification?.order.id).toBe(order.id);
+    expect(result.notification?.order.manualReviewReason).toContain("expirado");
   });
 
   it("rejected: Payment->rejected, Order->cancelado, Reservation->RELEASED", async () => {

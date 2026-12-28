@@ -2,15 +2,26 @@ import { randomUUID, createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import "./setup";
+
+// Mocka só o envio de e-mail (sem servidor SMTP de verdade nos testes) —
+// mesma convenção de tests/order.test.ts.
+vi.mock("../src/lib/email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/email")>();
+  return { ...actual, sendEmail: vi.fn() };
+});
+
 import { createApp } from "../src/app";
 import { prisma } from "../src/lib/prisma";
 import { env } from "../src/lib/env";
+import { sendEmail } from "../src/lib/email";
 import { cleanDatabase } from "./helpers";
 import { __resetShippingQuoteCacheForTests } from "../src/lib/shipping/quoteCache";
 import { __resetPostalCodeCacheForTests } from "../src/lib/shipping/viaCep";
-import { reservePiece } from "../src/lib/reservation/reservationService";
+import { expireStaleReservations, reservePiece } from "../src/lib/reservation/reservationService";
 import { createPixPayment } from "../src/lib/payment/paymentService";
 import { __signWithWrongSecretForTests } from "../src/lib/payment/fakeProvider";
+
+const mockedSendEmail = vi.mocked(sendEmail);
 
 const originalShippingEnv = {
   MELHOR_ENVIO_TOKEN: env.MELHOR_ENVIO_TOKEN,
@@ -102,6 +113,7 @@ beforeEach(async () => {
   configureMelhorEnvio();
   mockPacFetch();
   process.env.PAYMENTS_ENABLED = "true";
+  mockedSendEmail.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -229,5 +241,155 @@ describe("POST /api/payments/webhook", () => {
     const res = await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
     // Sem .set("Origin", ...) — nenhuma rejeição por falta de Origin.
     expect(res.status).toBe(200);
+  });
+
+  // feat/pix-prontidao-aviso-analytics: e-mail para a loja em cima do MESMO
+  // applyPaymentEvent acima — sempre depois do commit (fire-and-forget),
+  // nunca testado como parte da resposta HTTP (ela já responde 200 antes do
+  // e-mail terminar de enviar, ver paymentNotification.ts).
+  describe("aviso por e-mail de pagamento (ORDER_NOTIFY_EMAIL + SMTP)", () => {
+    const originalEmailEnv = {
+      ORDER_NOTIFY_EMAIL: env.ORDER_NOTIFY_EMAIL,
+      SMTP_HOST: env.SMTP_HOST,
+      SMTP_USER: env.SMTP_USER,
+      SMTP_PASSWORD: env.SMTP_PASSWORD,
+    };
+
+    function configureEmail() {
+      env.ORDER_NOTIFY_EMAIL = "lojista@example.com";
+      env.SMTP_HOST = "smtp.example.com";
+      env.SMTP_USER = "usuario";
+      env.SMTP_PASSWORD = "senha";
+    }
+
+    afterEach(() => {
+      Object.assign(env, originalEmailEnv);
+    });
+
+    // CPF de teste, formato real (nunca reaproveitado de um pedido de
+    // verdade) — só para confirmar que o e-mail de pagamento NUNCA inclui
+    // document, diferente do aviso de pedido novo (lib/orderNotification.ts).
+    const FAKE_DOCUMENT = "123.456.789-00";
+
+    async function setupPendingPaymentWithDocument() {
+      const product = await makeProduct();
+      const order = await prisma.order.create({
+        data: {
+          customerName: "Cliente Teste",
+          customerPhone: "+5514999990000",
+          email: "cliente@example.com",
+          document: FAKE_DOCUMENT,
+          postalCode: "01310100",
+          items: [{ productId: product.id, name: "Peça de teste", quantity: 1, unitPrice: 1 }],
+          totalEstimate: 1,
+        },
+      });
+      await reservePiece(product.id, order.id);
+      const payment = await createPixPayment(order.id);
+      return { product, order, payment };
+    }
+
+    it("pagamento aprovado: envia 1 e-mail com pedido nº, valor, canal e itens", async () => {
+      configureEmail();
+      const { order, payment } = await setupPendingPaymentWithDocument();
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved");
+
+      const res = await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+      expect(res.status).toBe(200);
+
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+      expect(mockedSendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "lojista@example.com",
+          subject: expect.stringContaining(`#${order.orderNumber}`),
+          text: expect.stringContaining("Itens:"),
+        })
+      );
+    });
+
+    it("webhook duplicado (mesmo evento reenviado): NÃO reenvia o e-mail", async () => {
+      configureEmail();
+      const { payment } = await setupPendingPaymentWithDocument();
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved", "evt-email-dup");
+
+      await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+
+      await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+      // Dá chance de um eventual segundo envio rodar antes de checar.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockedSendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("aprovado depois da reserva expirar (revisão manual): assunto começa com '[AÇÃO NECESSÁRIA]', corpo tem o motivo e o valor", async () => {
+      configureEmail();
+      const { order, payment } = await setupPendingPaymentWithDocument();
+
+      await prisma.reservation.updateMany({ where: { orderId: order.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await expireStaleReservations(new Date());
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("expirado");
+
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved");
+      const res = await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+      expect(res.status).toBe(200);
+
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+      expect(mockedSendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subject: expect.stringMatching(/^\[AÇÃO NECESSÁRIA\]/),
+          text: expect.stringContaining(`nº ${order.orderNumber}`),
+        })
+      );
+      const [[sentEmail]] = mockedSendEmail.mock.calls;
+      expect(sentEmail.subject).toContain(`#${order.orderNumber}`);
+      expect(sentEmail.text).toContain("expirado");
+      // Valor = Payment.amount (Product.price=500 + frete mockado 35.70,
+      // ver mockPacFetch/makeProduct acima) — nunca o totalEstimate=1
+      // inventado pelo pedido em setupPendingPaymentWithDocument.
+      expect(sentEmail.text).toContain("R$ 535,70");
+    });
+
+    it("falha no envio do e-mail NUNCA altera o resultado do pagamento (Order/Payment seguem aprovados)", async () => {
+      configureEmail();
+      mockedSendEmail.mockRejectedValueOnce(new Error("smtp indisponível"));
+      const { order, payment } = await setupPendingPaymentWithDocument();
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved");
+
+      const res = await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+
+      expect(res.status).toBe(200);
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+      expect((await prisma.payment.findUnique({ where: { id: payment.id } }))?.status).toBe("approved");
+      expect((await prisma.order.findUnique({ where: { id: order.id } }))?.status).toBe("pago");
+    });
+
+    it("sem ORDER_NOTIFY_EMAIL/SMTP configurados: não envia e-mail, pagamento é processado normalmente", async () => {
+      env.ORDER_NOTIFY_EMAIL = "";
+      env.SMTP_HOST = "";
+      env.SMTP_USER = "";
+      env.SMTP_PASSWORD = "";
+      const { order, payment } = await setupPendingPaymentWithDocument();
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved");
+
+      const res = await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+
+      expect(res.status).toBe(200);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockedSendEmail).not.toHaveBeenCalled();
+      expect((await prisma.order.findUnique({ where: { id: order.id } }))?.status).toBe("pago");
+    });
+
+    it("e-mail de pagamento aprovado NUNCA contém o CPF/CNPJ do pedido", async () => {
+      configureEmail();
+      const { payment } = await setupPendingPaymentWithDocument();
+      const { rawBody, headers } = signedWebhook(payment.providerPaymentId!, "approved");
+
+      await request(app).post("/api/payments/webhook").set("Content-Type", "application/json").set(headers).send(rawBody);
+
+      await vi.waitFor(() => expect(mockedSendEmail).toHaveBeenCalledTimes(1));
+      const [[sentEmail]] = mockedSendEmail.mock.calls;
+      expect(sentEmail.text).not.toContain(FAKE_DOCUMENT);
+      expect(sentEmail.subject).not.toContain(FAKE_DOCUMENT);
+    });
   });
 });

@@ -3,6 +3,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { requirePaymentsEnabled } from "../middleware/requirePaymentsEnabled";
 import { getPaymentProvider } from "../lib/payment/providerFactory";
 import { applyPaymentEvent } from "../lib/payment/paymentService";
+import { notifyManualReviewInBackground, notifyPaymentApprovedInBackground } from "../lib/payment/paymentNotification";
 import { InvalidWebhookSignatureError, MalformedWebhookError, PaymentNotFoundError } from "../lib/payment/errors";
 import type { NormalizedWebhookEvent } from "../lib/payment/types";
 
@@ -52,7 +53,15 @@ paymentWebhookRouter.post(
     }
 
     try {
-      await applyPaymentEvent(event);
+      const result = await applyPaymentEvent(event);
+      // Depois do commit da transação (applyPaymentEvent já retornou) —
+      // fire-and-forget, nunca espera o e-mail antes de responder 200 ao
+      // provedor (ver lib/payment/paymentNotification.ts).
+      if (result.notification?.type === "approved") {
+        notifyPaymentApprovedInBackground(result.notification.order, result.payment);
+      } else if (result.notification?.type === "manual_review") {
+        notifyManualReviewInBackground(result.notification.order, result.payment);
+      }
     } catch (err) {
       if (err instanceof PaymentNotFoundError) {
         // Pagamento desconhecido aqui (ex.: evento de outro ambiente/

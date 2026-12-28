@@ -3,8 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../lib/api";
 import { formatBRL, formatCountdown } from "../lib/payments/format";
-import { loadPixSession, clearPixSession } from "../lib/payments/session";
-import type { CheckoutResult } from "../lib/payments/types";
+import { loadPixSession, clearPixSession, markPurchaseTracked, wasPurchaseTracked } from "../lib/payments/session";
+import { trackEvent } from "../lib/analytics";
 import { useToast } from "../components/Toast";
 import { PublicHeader } from "../components/landing/PublicHeader";
 import { WhatsAppFloatingButton } from "../components/landing/WhatsAppFloatingButton";
@@ -33,7 +33,7 @@ export function CheckoutPix() {
   const { t } = useTranslation();
   const { orderId = "" } = useParams<{ orderId: string }>();
   const { showToast } = useToast();
-  const [pixData] = useState<CheckoutResult | null>(() => loadPixSession(orderId));
+  const [pixData] = useState(() => loadPixSession(orderId));
   const [screen, setScreen] = useState<ScreenState>({ kind: "loading" });
   const [pollIssue, setPollIssue] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -111,6 +111,33 @@ export function CheckoutPix() {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [screen]);
+
+  // GA4 "purchase" na aprovação (feat/pix-prontidao-aviso-analytics) — MESMO
+  // trackEvent (-> gtag) de whatsapp_click/generate_lead, sem gate de
+  // consentimento próprio (quem decide é o Consent Mode v2 do Google, ver
+  // lib/analytics.ts). UMA vez por pedido (wasPurchaseTracked/
+  // markPurchaseTracked, sessionStorage) — recarregar esta página depois de
+  // aprovado nunca dispara de novo. Só dispara com pixData (sessionStorage
+  // desta aba) presente: é a única fonte de totalAmount/items disponível
+  // aqui (GET status nunca devolve isso, ver lib/payments/session.ts) — sem
+  // ele (outro dispositivo, aba nova), não há valor confiável para reportar,
+  // então simplesmente não dispara. NUNCA inclui nome/telefone/e-mail/CPF/
+  // endereço — só productId/sku/nome da peça e valores do pedido.
+  useEffect(() => {
+    if (screen.kind !== "active" || !TERMINAL_PAID.has(screen.orderStatus)) return;
+    if (!pixData) return;
+    if (wasPurchaseTracked(orderId)) return;
+    markPurchaseTracked(orderId);
+    trackEvent("purchase", {
+      transaction_id: pixData.orderId,
+      value: Number(pixData.totalAmount),
+      currency: "BRL",
+      items: pixData.items.map((item) => ({
+        item_id: item.sku ?? item.productId,
+        item_name: item.name ?? item.sku ?? item.productId,
+      })),
+    });
+  }, [screen, pixData, orderId]);
 
   async function copyPixCode() {
     if (!pixData) return;

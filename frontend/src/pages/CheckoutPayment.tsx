@@ -166,7 +166,15 @@ export function CheckoutPayment() {
           : { included: false, acknowledgedDecline: true },
       });
 
-      savePixSession(result);
+      // Snapshot dos itens ANTES do clear() abaixo — é o único jeito de ter
+      // id/sku/nome da peça disponível depois, na hora do evento GA4
+      // "purchase" (ver pages/CheckoutPix.tsx): o carrinho já estará vazio, e
+      // nem o resultado de POST /api/checkout nem o de GET status trazem
+      // itens (ver lib/payments/session.ts).
+      savePixSession(
+        result,
+        items.map((item) => ({ productId: item.productId, sku: item.sku, name: item.name }))
+      );
       // Nunca dado pessoal no evento — só o valor e a quantidade (mesma
       // convenção de generate_lead/begin_checkout do fluxo do WhatsApp).
       trackEvent("begin_checkout", { value: Number(result.totalAmount), currency: "BRL", num_items: items.length, method: "pix" });

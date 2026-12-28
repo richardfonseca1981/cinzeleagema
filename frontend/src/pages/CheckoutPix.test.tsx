@@ -15,9 +15,18 @@ vi.mock("../lib/api", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, getCheckoutStatus: vi.fn() } };
 });
 
+// Mesma convenção de Checkout.test.tsx/CheckoutPayment.test.tsx — mocka só
+// trackEvent (nunca chama gtag de verdade nos testes).
+vi.mock("../lib/analytics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/analytics")>();
+  return { ...actual, trackEvent: vi.fn() };
+});
+
 import { api, ApiError } from "../lib/api";
+import { trackEvent } from "../lib/analytics";
 
 const mockedGetStatus = vi.mocked(api.getCheckoutStatus);
+const mockedTrackEvent = vi.mocked(trackEvent);
 
 const ORDER_ID = "token-publico-abc";
 
@@ -54,6 +63,7 @@ function renderPage() {
 beforeEach(() => {
   sessionStorage.clear();
   mockedGetStatus.mockReset();
+  mockedTrackEvent.mockReset();
   __setPollIntervalForTests(15);
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
@@ -144,5 +154,100 @@ describe("CheckoutPix", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copiar código Pix" }));
 
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(PIX_RESULT.pixCopyPaste));
+  });
+});
+
+describe("CheckoutPix — GA4 purchase na aprovação (feat/pix-prontidao-aviso-analytics)", () => {
+  const ITEMS = [
+    { productId: "prod-1", sku: "AME-001", name: "Ametista Lapidada" },
+    { productId: "prod-2", sku: null, name: "Quartzo Rosa" },
+  ];
+
+  it("pago: dispara 'purchase' com transaction_id/value/currency/items, sem dado pessoal", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "pago", paymentStatus: "approved" }));
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Pagamento confirmado!")).toBeInTheDocument());
+    await waitFor(() => expect(mockedTrackEvent).toHaveBeenCalledWith("purchase", expect.anything()));
+
+    const [, params] = mockedTrackEvent.mock.calls.find(([name]) => name === "purchase")!;
+    expect(params).toEqual({
+      transaction_id: ORDER_ID,
+      value: 535.7,
+      currency: "BRL",
+      items: [
+        { item_id: "AME-001", item_name: "Ametista Lapidada" },
+        { item_id: "prod-2", item_name: "Quartzo Rosa" },
+      ],
+    });
+    expect(JSON.stringify(params)).not.toMatch(/nome|telefone|email|cpf|endereco|endereço/i);
+  });
+
+  it("pendente: NUNCA dispara 'purchase'", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "aguardando_pagamento", paymentStatus: "pending" }));
+    renderPage();
+
+    await waitFor(() => expect(screen.getByTestId("pix-countdown")).toBeInTheDocument());
+    expect(mockedTrackEvent).not.toHaveBeenCalledWith("purchase", expect.anything());
+  });
+
+  it("rejeitado/cancelado: NUNCA dispara 'purchase'", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "cancelado", paymentStatus: "rejected" }));
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Pedido cancelado")).toBeInTheDocument());
+    expect(mockedTrackEvent).not.toHaveBeenCalledWith("purchase", expect.anything());
+  });
+
+  it("expirado: NUNCA dispara 'purchase'", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "expirado", paymentStatus: "expired" }));
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Pix expirado")).toBeInTheDocument());
+    expect(mockedTrackEvent).not.toHaveBeenCalledWith("purchase", expect.anything());
+  });
+
+  it("recarregar a página de confirmação (F5) depois de já aprovado: NÃO dispara de novo", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "pago", paymentStatus: "approved" }));
+    const first = renderPage();
+    await waitFor(() => expect(mockedTrackEvent).toHaveBeenCalledWith("purchase", expect.anything()));
+    first.unmount();
+
+    mockedTrackEvent.mockClear();
+    // F5 de verdade recarregaria o sessionStorage do zero — aqui simulamos
+    // mantendo o mesmo sessionStorage (savePixSession de novo, mesmo
+    // orderId) e remontando a página, exatamente o que persiste de verdade.
+    savePixSession(PIX_RESULT, ITEMS);
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Pagamento confirmado!")).toBeInTheDocument());
+    expect(mockedTrackEvent).not.toHaveBeenCalledWith("purchase", expect.anything());
+  });
+
+  it("sem pixData no sessionStorage (outro dispositivo): não dispara (sem valor/itens confiáveis para reportar)", async () => {
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "pago", paymentStatus: "approved" }));
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Pagamento confirmado!")).toBeInTheDocument());
+    expect(mockedTrackEvent).not.toHaveBeenCalledWith("purchase", expect.anything());
+  });
+
+  // Mesmo helper (trackEvent -> gtag) que whatsapp_click/generate_lead usam —
+  // nenhum gate de consentimento próprio (ver Checkout.test.tsx, mesmo
+  // critério). "Respeita consentimento" aqui significa exatamente isto: não
+  // reimplementar nem contornar o Consent Mode v2 do Google.
+  it("usa o mesmo trackEvent de lib/analytics que whatsapp_click/generate_lead — nenhum gate de consentimento próprio", async () => {
+    savePixSession(PIX_RESULT, ITEMS);
+    mockedGetStatus.mockResolvedValue(statusResult({ orderStatus: "pago", paymentStatus: "approved" }));
+    renderPage();
+
+    await waitFor(() => expect(mockedTrackEvent).toHaveBeenCalledWith("purchase", expect.anything()));
+    const [, params] = mockedTrackEvent.mock.calls.find(([name]) => name === "purchase")!;
+    expect(params).not.toHaveProperty("consent");
   });
 });

@@ -23,6 +23,13 @@ export const listOrdersQuerySchema = z.object({
   // com status/channel (vira mais uma condição no `where`, ver
   // orderAdmin.routes.ts). `coerce` porque chega como string na querystring.
   orderNumber: z.coerce.number().int().positive().optional(),
+  // Filtro "Revisão manual" (feat/pix-prontidao-aviso-analytics) — combinável
+  // com status/channel/orderNumber, mesmo padrão dos outros filtros desta
+  // lista. z.coerce.boolean() vira `Boolean(string)`, então QUALQUER string
+  // não vazia (inclusive "false"!) coerce para `true` — por isso o frontend
+  // NUNCA manda este parâmetro como "false": ou manda "true" (filtro
+  // marcado), ou omite o parâmetro inteiro (sem filtro, mostra tudo).
+  requiresManualReview: z.coerce.boolean().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(20),
 });

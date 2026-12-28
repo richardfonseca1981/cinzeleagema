@@ -132,6 +132,45 @@ describe("OrderList", () => {
     );
   });
 
+  it("filtro 'Revisão manual': marcar chama a API com requiresManualReview=true e volta para a página 1", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder()]));
+    renderPage(["/admin/pedidos?page=2"]);
+    await within(getTable()).findByText("Maria Silva");
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(
+      makeResponse([makeOrder({ status: "expirado", requiresManualReview: true, manualReviewReason: "Motivo X" })])
+    );
+
+    fireEvent.click(screen.getByLabelText("Revisão manual"));
+
+    await waitFor(() =>
+      expect(mockedListOrders).toHaveBeenCalledWith({
+        status: undefined,
+        channel: undefined,
+        requiresManualReview: true,
+        page: 1,
+        pageSize: 20,
+      })
+    );
+  });
+
+  it("filtro 'Revisão manual': desmarcar volta a chamar a API sem o filtro", async () => {
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder({ requiresManualReview: true })]));
+    renderPage(["/admin/pedidos?requiresManualReview=true"]);
+    await within(getTable()).findByText("Maria Silva");
+    expect(screen.getByLabelText("Revisão manual")).toBeChecked();
+
+    mockedListOrders.mockClear();
+    mockedListOrders.mockResolvedValue(makeResponse([makeOrder()]));
+
+    fireEvent.click(screen.getByLabelText("Revisão manual"));
+
+    await waitFor(() =>
+      expect(mockedListOrders).toHaveBeenCalledWith({ status: undefined, channel: undefined, page: 1, pageSize: 20 })
+    );
+  });
+
   it("erro ao carregar: mostra mensagem com botão de tentar novamente", async () => {
     mockedListOrders.mockRejectedValue(new Error("falhou"));
     renderPage();
