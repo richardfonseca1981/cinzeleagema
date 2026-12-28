@@ -15,6 +15,7 @@ import { ProductGallery } from "../components/ProductGallery";
 import { galleryItemsFromImages } from "../lib/gallery";
 import { buildBreadcrumbJsonLd, buildProductJsonLd, buildProductJsonLdDescription } from "../lib/jsonLd";
 import { trackEvent } from "../lib/analytics";
+import { resolveEducationalBlocks } from "../lib/educationalContent";
 
 export function ProductDetail() {
   const { t, i18n } = useTranslation();
@@ -35,6 +36,12 @@ export function ProductDetail() {
   const displayDescription = product
     ? localizeText(product.description ?? "", product.descriptionEn, i18n.language)
     : "";
+  // Conteúdo educativo fixo (feat/conteudo-mineral-tipo-peca) — NUNCA deriva
+  // de dado cadastrado (description/identification), só do NOME da peça (ver
+  // lib/educationalContent.ts). Mostrado ABAIXO da descrição existente, que
+  // continua igual (sem filtro, sem esconder aviso legal/"Curadoria
+  // Exclusiva" — essa decisão fica fora deste PR).
+  const educational = product ? resolveEducationalBlocks(product.name) : { pieceType: null, minerals: [] };
   // Preço null = "Consulte o valor" — nunca entra em carrinho/total.
   const price = product?.price ?? null;
   const priceInquiryHref = price === null ? buildPriceInquiryHref(t("priceInquiry.message", { name: displayName })) : null;
@@ -172,6 +179,34 @@ export function ProductDetail() {
               )}
               <h1 className="mt-1 text-2xl font-bold">{displayName}</h1>
               {displayDescription && <p className="mt-4 text-[#1A1A1A]">{displayDescription}</p>}
+
+              {(educational.pieceType || educational.minerals.length > 0) && (
+                <div className="mt-6 space-y-4 border-t border-[#E2E8F0] pt-4">
+                  {educational.pieceType && (
+                    <section data-testid="about-piece-type">
+                      <h2 className="text-base font-semibold text-[#1A1A1A]">{t("productDetail.aboutPieceTypeTitle")}</h2>
+                      <p className="mt-2 text-sm text-[#64748B]">
+                        {localizeText(educational.pieceType.pt, educational.pieceType.en, i18n.language)}
+                      </p>
+                    </section>
+                  )}
+                  {educational.minerals.length > 0 && (
+                    <section data-testid="about-minerals">
+                      <h2 className="text-base font-semibold text-[#1A1A1A]">
+                        {educational.minerals.length > 1
+                          ? t("productDetail.aboutMineralsTitle")
+                          : t("productDetail.aboutMineralTitle")}
+                      </h2>
+                      {educational.minerals.map((mineral) => (
+                        <p key={mineral.key} className="mt-2 text-sm text-[#64748B]">
+                          {localizeText(mineral.pt, mineral.en, i18n.language)}
+                        </p>
+                      ))}
+                    </section>
+                  )}
+                </div>
+              )}
+
               {weightSize && <p className="mt-4 text-sm text-[#64748B]">{weightSize}</p>}
               <p className="mt-2 text-2xl font-bold text-[#C78F50]">
                 {price !== null ? formatPrice(price, i18n.language, exchangeRate) : t("productCard.priceOnRequest")}

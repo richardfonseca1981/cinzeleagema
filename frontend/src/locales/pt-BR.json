@@ -177,7 +177,10 @@
     "loading": "Carregando...",
     "notFound": "Peça não encontrada.",
     "quantity": "Quantidade",
-    "sold": "Esta peça já foi vendida e não está mais disponível."
+    "sold": "Esta peça já foi vendida e não está mais disponível.",
+    "aboutPieceTypeTitle": "Sobre este tipo de peça",
+    "aboutMineralTitle": "Sobre este mineral",
+    "aboutMineralsTitle": "Sobre estes minerais"
   },
   "gallery": {
     "photoAlt": "{{name}}, foto {{n}} de {{total}}",
