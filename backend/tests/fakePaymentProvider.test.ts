@@ -80,7 +80,7 @@ describe("FakePaymentProvider — parseWebhook", () => {
     provider.simulateApprove(charge.providerPaymentId);
 
     const { rawBody, headers } = provider.buildSignedWebhook(charge.providerPaymentId, "evt-1");
-    const event = provider.parseWebhook(headers, rawBody);
+    const event = await provider.parseWebhook(headers, rawBody);
 
     expect(event).toEqual({
       provider: "fake",
@@ -96,7 +96,7 @@ describe("FakePaymentProvider — parseWebhook", () => {
     const charge = await provider.createCharge(makeChargeInput());
     const { rawBody, headers } = provider.buildSignedWebhook(charge.providerPaymentId);
 
-    const event = provider.parseWebhook(headers, Buffer.from(rawBody, "utf8"));
+    const event = await provider.parseWebhook(headers, Buffer.from(rawBody, "utf8"));
 
     expect(event.providerPaymentId).toBe(charge.providerPaymentId);
   });
@@ -106,7 +106,7 @@ describe("FakePaymentProvider — parseWebhook", () => {
     const charge = await provider.createCharge(makeChargeInput());
     const { rawBody } = provider.buildSignedWebhook(charge.providerPaymentId);
 
-    expect(() => provider.parseWebhook({}, rawBody)).toThrow(InvalidWebhookSignatureError);
+    await expect(provider.parseWebhook({}, rawBody)).rejects.toThrow(InvalidWebhookSignatureError);
   });
 
   it("assinatura calculada com segredo errado: InvalidWebhookSignatureError", async () => {
@@ -116,7 +116,7 @@ describe("FakePaymentProvider — parseWebhook", () => {
 
     const wrongSignature = __signWithWrongSecretForTests(rawBody);
 
-    expect(() => provider.parseWebhook({ "x-fake-signature": wrongSignature }, rawBody)).toThrow(InvalidWebhookSignatureError);
+    await expect(provider.parseWebhook({ "x-fake-signature": wrongSignature }, rawBody)).rejects.toThrow(InvalidWebhookSignatureError);
   });
 
   it("corpo alterado depois de assinado (mesma assinatura, corpo diferente): InvalidWebhookSignatureError", async () => {
@@ -126,22 +126,22 @@ describe("FakePaymentProvider — parseWebhook", () => {
 
     const tamperedBody = rawBody.replace('"status":"pending"', '"status":"approved"');
 
-    expect(() => provider.parseWebhook(headers, tamperedBody)).toThrow(InvalidWebhookSignatureError);
+    await expect(provider.parseWebhook(headers, tamperedBody)).rejects.toThrow(InvalidWebhookSignatureError);
   });
 
-  it("corpo malformado (JSON inválido), mesmo com assinatura válida para aquele corpo: MalformedWebhookError", () => {
+  it("corpo malformado (JSON inválido), mesmo com assinatura válida para aquele corpo: MalformedWebhookError", async () => {
     const provider = new FakePaymentProvider();
     const rawBody = "{ isto não é json";
     const validHeaders = signRawBodyForTest(rawBody);
 
-    expect(() => provider.parseWebhook(validHeaders, rawBody)).toThrow(MalformedWebhookError);
+    await expect(provider.parseWebhook(validHeaders, rawBody)).rejects.toThrow(MalformedWebhookError);
   });
 
-  it("JSON válido mas sem os campos obrigatórios: MalformedWebhookError", () => {
+  it("JSON válido mas sem os campos obrigatórios: MalformedWebhookError", async () => {
     const provider = new FakePaymentProvider();
     const rawBody = JSON.stringify({ foo: "bar" });
     const validHeaders = signRawBodyForTest(rawBody);
 
-    expect(() => provider.parseWebhook(validHeaders, rawBody)).toThrow(MalformedWebhookError);
+    await expect(provider.parseWebhook(validHeaders, rawBody)).rejects.toThrow(MalformedWebhookError);
   });
 });
