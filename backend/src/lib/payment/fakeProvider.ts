@@ -105,7 +105,11 @@ export class FakePaymentProvider implements PaymentProvider {
     return { rawBody, headers: { "x-fake-signature": sign(rawBody) } };
   }
 
-  parseWebhook(headers: Record<string, string>, rawBody: string | Buffer): NormalizedWebhookEvent {
+  // async só para cumprir o contrato da interface (ver types.ts) — nenhum
+  // `await` aqui dentro: o fake nunca consulta nada externo, o corpo já traz
+  // o status (diferente de um provedor real, que precisaria consultar a API
+  // dele para o status confiável).
+  async parseWebhook(headers: Record<string, string>, rawBody: string | Buffer): Promise<NormalizedWebhookEvent> {
     const body = typeof rawBody === "string" ? rawBody : rawBody.toString("utf8");
     const signatureHeader = headers["x-fake-signature"];
     if (!signatureHeader) throw new InvalidWebhookSignatureError();

@@ -56,11 +56,29 @@ export interface PaymentProvider {
   readonly name: string;
   createCharge(input: CreateChargeInput): Promise<CreateChargeOutput>;
   getStatus(providerPaymentId: string): Promise<PaymentStatus>;
-  // Síncrono de propósito: validar assinatura é sempre CPU-bound (HMAC ou
-  // equivalente), nunca I/O de rede — nenhum provedor real deveria precisar
-  // chamar a própria API dele só para validar um webhook que ele mesmo
-  // assinou. Recebe o corpo CRU (string/Buffer), nunca já re-serializado,
-  // porque a assinatura é calculada sobre os bytes exatos que o provedor
-  // enviou.
-  parseWebhook(headers: Record<string, string>, rawBody: string | Buffer): NormalizedWebhookEvent;
+  // Assíncrono (feat/pix-webhook-async, PR B2b): um provedor real (ex.
+  // Mercado Pago) manda no webhook só o id do pagamento — o status confiável
+  // não vem no corpo, precisa ser CONSULTADO na API do provedor depois de
+  // validar a assinatura. `FakePaymentProvider` não faz I/O nenhum aqui (o
+  // corpo já traz o status, por ser fake); a versão async existe para o
+  // contrato já vir pronto para quem implementar esse provedor real (PR C).
+  // Recebe o corpo CRU (string/Buffer), nunca já re-serializado, porque a
+  // assinatura é calculada sobre os bytes exatos que o provedor enviou.
+  //
+  // Contrato que qualquer implementação real PRECISA respeitar:
+  //   1. A validação de assinatura (HMAC ou equivalente, sempre CPU-bound)
+  //      acontece SEMPRE primeiro, antes de qualquer chamada externa ou
+  //      acesso ao banco — um payload não assinado corretamente nunca deve
+  //      disparar uma consulta de rede nem uma query.
+  //   2. Se for preciso consultar a API do provedor para o status confiável,
+  //      essa consulta usa timeout curto (mesmo padrão de
+  //      lib/shipping/melhorEnvioProvider.ts, AbortController); falha de
+  //      rede ou timeout nessa consulta deve virar um erro genérico (nunca
+  //      InvalidWebhookSignatureError/MalformedWebhookError) para a rota
+  //      responder 500 e o provedor reentregar — NUNCA 200 nesse caso, ou o
+  //      evento se perde de vez.
+  //   3. Nunca logar o payload completo, CPF, nome, telefone, tokens ou
+  //      segredos — só `provider` e `providerPaymentId` (ids técnicos, não
+  //      dado pessoal), mesmo critério já usado em paymentWebhook.routes.ts.
+  parseWebhook(headers: Record<string, string>, rawBody: string | Buffer): Promise<NormalizedWebhookEvent>;
 }

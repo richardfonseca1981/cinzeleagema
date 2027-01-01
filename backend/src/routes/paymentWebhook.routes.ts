@@ -59,7 +59,7 @@ paymentWebhookRouter.post(
 
     let event: NormalizedWebhookEvent;
     try {
-      event = provider.parseWebhook(normalizeHeaders(req.headers), rawBody);
+      event = await provider.parseWebhook(normalizeHeaders(req.headers), rawBody);
     } catch (err) {
       if (err instanceof InvalidWebhookSignatureError) {
         return res.status(401).json({ error: "assinatura_invalida" });
