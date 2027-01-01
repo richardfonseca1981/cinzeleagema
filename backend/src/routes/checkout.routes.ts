@@ -25,6 +25,24 @@ export function __resetCheckoutRateLimitForTests(): void {
   checkoutRateLimiter.__resetForTests();
 }
 
+// GET /:orderId/status é só leitura (sem chamada externa nem escrita), mas
+// ainda merece um limite por IP — sem um, nada impede um polling malicioso
+// ou um bug no cliente de martelar o endpoint. O polling normal do
+// CheckoutPix.tsx é a cada 4s (DEFAULT_POLL_INTERVAL_MS) = ~15 req/min por
+// sessão ativa; 120/60s dá margem de 8x sobre isso — cobre várias pessoas
+// comprando ao mesmo tempo atrás do mesmo IP (NAT de empresa/residência
+// compartilhada) sem aproximar do custo de um abuso de verdade.
+const STATUS_RATE_LIMIT_WINDOW_MS = 60_000;
+const STATUS_RATE_LIMIT_MAX_REQUESTS = 120;
+const statusRateLimiter = createIpRateLimiter({
+  windowMs: STATUS_RATE_LIMIT_WINDOW_MS,
+  max: STATUS_RATE_LIMIT_MAX_REQUESTS,
+});
+
+export function __resetStatusRateLimitForTests(): void {
+  statusRateLimiter.__resetForTests();
+}
+
 checkoutRouter.post(
   "/",
   requirePaymentsEnabled,
@@ -71,6 +89,7 @@ checkoutRouter.post(
 checkoutRouter.get(
   "/:orderId/status",
   requirePaymentsEnabled,
+  statusRateLimiter,
   asyncHandler(async (req, res) => {
     const order = await prisma.order.findUnique({
       where: { publicToken: req.params.orderId },

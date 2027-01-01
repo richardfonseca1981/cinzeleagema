@@ -1,6 +1,7 @@
 import express, { Router } from "express";
 import { asyncHandler } from "../utils/asyncHandler";
 import { requirePaymentsEnabled } from "../middleware/requirePaymentsEnabled";
+import { createIpRateLimiter } from "../middleware/rateLimit";
 import { getPaymentProvider } from "../lib/payment/providerFactory";
 import { applyPaymentEvent } from "../lib/payment/paymentService";
 import { notifyManualReviewInBackground, notifyPaymentApprovedInBackground } from "../lib/payment/paymentNotification";
@@ -8,6 +9,24 @@ import { InvalidWebhookSignatureError, MalformedWebhookError, PaymentNotFoundErr
 import type { NormalizedWebhookEvent } from "../lib/payment/types";
 
 export const paymentWebhookRouter = Router();
+
+// Limite generoso por IP: o provedor real (Mercado Pago) entrega webhooks de
+// um pool de IPs próprios, não de um único endereço fixo, e pode reentregar
+// rapidamente em caso de timeout/erro do nosso lado — um limite apertado
+// aqui arriscaria descartar eventos legítimos. Roda DEPOIS de
+// requirePaymentsEnabled (não gasta nada com a flag desligada) e ANTES de
+// qualquer parse de corpo/validação de assinatura — rejeita abuso vindo de
+// UM IP o mais barato possível, antes de qualquer trabalho de CPU/IO.
+const WEBHOOK_RATE_LIMIT_WINDOW_MS = 60_000;
+const WEBHOOK_RATE_LIMIT_MAX_REQUESTS = 120;
+const webhookRateLimiter = createIpRateLimiter({
+  windowMs: WEBHOOK_RATE_LIMIT_WINDOW_MS,
+  max: WEBHOOK_RATE_LIMIT_MAX_REQUESTS,
+});
+
+export function __resetWebhookRateLimitForTests(): void {
+  webhookRateLimiter.__resetForTests();
+}
 
 // A assinatura do webhook é calculada sobre os BYTES exatos que o provedor
 // mandou (ver provider.parseWebhook, lib/payment/types.ts) — por isso
@@ -32,6 +51,7 @@ function normalizeHeaders(raw: Record<string, string | string[] | undefined>): R
 paymentWebhookRouter.post(
   "/",
   requirePaymentsEnabled,
+  webhookRateLimiter,
   rawBodyParser,
   asyncHandler(async (req, res) => {
     const provider = getPaymentProvider();

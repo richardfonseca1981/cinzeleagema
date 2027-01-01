@@ -31,6 +31,18 @@ import { orderAdminRouter } from "./routes/orderAdmin.routes";
 export function createApp() {
   const app = express();
 
+  // Produção roda atrás do edge proxy do Railway: sem isto, req.ip devolve o
+  // IP interno do proxy para TODO tráfego (todo mundo cairia no mesmo bucket
+  // dos rate limiters por IP, ver middleware/rateLimit.ts). "1" confia só no
+  // hop mais próximo do Express (o próprio edge do Railway) — Express então
+  // usa o ÚLTIMO IP de X-Forwarded-For antes desse hop confiável como req.ip,
+  // ignorando qualquer prefixo que o cliente tenha forjado no header. Nunca
+  // usar `true` (confiaria em qualquer hop, inclusive um X-Forwarded-For
+  // inteiramente forjado pelo cliente) nem um número maior sem confirmar
+  // quantos proxies o Railway de fato coloca na frente (ver CONTEXT.md,
+  // seção "Rate limit por IP — trust proxy").
+  app.set("trust proxy", 1);
+
   app.use(cors({ origin: env.CORS_ORIGIN }));
 
   // Webhook de pagamento (feat/pagamento-checkout-api): precisa do corpo
